@@ -7886,14 +7886,14 @@ useEffect(() => {
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-gray-300">Daily Target</span>
                     <span className="text-white font-medium">
-                      {formatHoursMins(reportStats.todayFocusMins).text} / {activeTabGoalHours}h
+                      {formatHoursMins(reportStats.todayFocusMins).text} / {dateGoals[todayStr] ?? settings.dailyGoalHours}h
                     </span>
                   </div>
                   <div className="h-1.5 w-full bg-[#272730] rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#ef5350] to-[#f87171] rounded-full transition-all duration-300"
                       style={{
-                        width: `${Math.min(100, Math.round((reportStats.todayFocusMins / (activeTabGoalHours * 60 || 1)) * 100))}%`
+                        width: `${Math.min(100, Math.round((reportStats.todayFocusMins / ((dateGoals[todayStr] ?? settings.dailyGoalHours) * 60 || 1)) * 100))}%`
                       }}
                     />
                   </div>
