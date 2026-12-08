@@ -389,6 +389,29 @@ const formatTimerDisplay = (totalSeconds) => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
+const formatFullDate = (dateStr) => {
+  if (!dateStr) return '';
+  const dt = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return String(dateStr);
+  return dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+const format12Hour = (timeStr) => {
+  if (!timeStr) return '';
+  const [hStr, mStr = '0'] = String(timeStr).split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return String(timeStr);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+};
+
 const TomatoIcon = ({ filled = true, size = 12 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className="shrink-0">
     <circle
@@ -7863,14 +7886,14 @@ useEffect(() => {
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-gray-300">Daily Target</span>
                     <span className="text-white font-medium">
-                      {formatHoursMins(workspaceStats.todayFocusMins).text} / {activeTabGoalHours}h
+                      {formatHoursMins(reportStats.todayFocusMins).text} / {activeTabGoalHours}h
                     </span>
                   </div>
                   <div className="h-1.5 w-full bg-[#272730] rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#ef5350] to-[#f87171] rounded-full transition-all duration-300"
                       style={{
-                        width: `${Math.min(100, Math.round((workspaceStats.todayFocusMins / (activeTabGoalHours * 60 || 1)) * 100))}%`
+                        width: `${Math.min(100, Math.round((reportStats.todayFocusMins / (activeTabGoalHours * 60 || 1)) * 100))}%`
                       }}
                     />
                   </div>
