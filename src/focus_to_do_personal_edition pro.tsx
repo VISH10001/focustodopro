@@ -7881,64 +7881,6 @@ useEffect(() => {
                   )}
                 </div>
               )}
-
-              {/* Quick Glance stats widget to remove empty void & enhance productivity */}
-              <div className="mt-4 pt-3 border-t border-[#222228] px-2.5 space-y-3">
-                <div className="text-[10px] font-semibold text-gray-400 tracking-wider uppercase flex items-center justify-between">
-                  <span>Focus Glance</span>
-                  <span className="text-[10px] font-normal text-gray-500">Today</span>
-                </div>
-
-                {/* Today focus progress */}
-                <div className="p-2.5 rounded-xl bg-[#1b1b20] border border-[#272730] space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-gray-300">Daily Target</span>
-                    <span className="text-white font-medium">
-                      {formatHoursMins(reportStats.todayFocusMins).text} / {dateGoals[todayStr] ?? settings.dailyGoalHours}h
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full bg-[#272730] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#ef5350] to-[#f87171] rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, Math.round((reportStats.todayFocusMins / ((dateGoals[todayStr] ?? settings.dailyGoalHours) * 60 || 1)) * 100))}%`
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-gray-400 pt-0.5">
-                    <span>{tasks.filter((t) => !t.completed).length} pending tasks</span>
-                    <span>{projects.filter((p) => !p.parentId && !p.archived).length} projects</span>
-                  </div>
-                </div>
-
-                {/* Upcoming Scheduled Projects */}
-                {(() => {
-                  const scheduledProjects = projects.filter(
-                    (p) => !p.archived && (p.startDate || p.reminderSchedule === 'date')
-                  );
-                  if (scheduledProjects.length === 0) return null;
-                  return (
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] text-gray-400 font-medium">Upcoming Schedules</span>
-                      {scheduledProjects.slice(0, 3).map((sp) => (
-                        <div
-                          key={sp.id}
-                          onClick={() => setActiveFilter(sp.id)}
-                          className="px-2 py-1.5 rounded-lg bg-[#18181d] border border-[#26262e] text-[11px] flex items-center justify-between cursor-pointer hover:border-gray-600 transition"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: sp.color }} />
-                            <span className="text-gray-200 truncate">{sp.name}</span>
-                          </div>
-                          <span className="text-[10px] text-amber-400/90 shrink-0 font-medium ml-1">
-                            {formatShortDateLabel(sp.startDate || sp.reminderDate)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
             </div>
 
           {/* Sidebar Footer: + Add Project, Tag, Folder */}
