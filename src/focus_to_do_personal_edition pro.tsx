@@ -885,7 +885,15 @@ export default function App({ user, onLogout }) {
   const newTaskPomodoros = currentDraft.pomodoros;
   const setNewTaskPomodoros = (val) => updateCurrentDraft({ pomodoros: val });
   const newTaskDue = currentDraft.due;
-  const setNewTaskDue = (val) => updateCurrentDraft({ due: val });
+  const setNewTaskDue = (val) =>
+    updateCurrentDraft({
+      due: val,
+      ...(val !== 'week' &&
+      currentDraft.reminderSchedule === 'date' &&
+      currentDraft.reminderDate === currentDraft.customDate
+        ? { reminderSchedule: 'always', reminderDate: '' }
+        : {}),
+    });
   const newTaskProjectId = currentDraft.projectId;
   const setNewTaskProjectId = (val) => updateCurrentDraft({ projectId: val });
   const newTaskCustomDate = currentDraft.customDate;
@@ -2459,8 +2467,6 @@ useEffect(() => {
         : '';
 
     const hasReminder = newTaskReminderType !== 'none' && Boolean(newTaskReminderTime);
-    const pinReminderToDueDate =
-      hasReminder && newTaskDue === 'week' && Boolean(dueDate) && newTaskReminderSchedule === 'always';
 
     const newTask = {
       id: `t-${Date.now()}`,
@@ -2474,9 +2480,9 @@ useEffect(() => {
       dueDate,
       completedDate: null,
       reminderType: newTaskReminderType,
-      reminderSchedule: pinReminderToDueDate ? 'date' : newTaskReminderSchedule,
+      reminderSchedule: newTaskReminderSchedule,
       reminderWeekdays: newTaskReminderWeekdays,
-      reminderDate: pinReminderToDueDate ? dueDate : newTaskReminderDate,
+      reminderDate: newTaskReminderDate,
       reminderTime: hasReminder ? newTaskReminderTime : '',
       reminderAlarm: newTaskReminderType === 'alarm' || newTaskReminderAlarm,
     };
@@ -9195,8 +9201,12 @@ useEffect(() => {
                             key={ymd}
                             type="button"
                             onClick={() => {
-                              setNewTaskDue('week');
-                              setNewTaskCustomDate(ymd);
+                              updateCurrentDraft({
+                                due: 'week',
+                                customDate: ymd,
+                                reminderSchedule: 'date',
+                                reminderDate: ymd,
+                              });
                               setTaskbarPopoverMode('weekClock');
                             }}
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
