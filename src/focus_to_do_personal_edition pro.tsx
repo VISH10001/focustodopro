@@ -889,6 +889,7 @@ export default function App({ user, onLogout }) {
     updateCurrentDraft({
       due: val,
       ...(val !== 'week' &&
+      currentDraft.due === 'week' &&
       currentDraft.reminderSchedule === 'date' &&
       currentDraft.reminderDate === currentDraft.customDate
         ? { reminderSchedule: 'always', reminderDate: '' }
