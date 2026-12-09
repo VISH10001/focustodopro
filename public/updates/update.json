@@ -1,7 +1,7 @@
-﻿{
-  "apkUrl": "https://focustodopro.vercel.app/updates/focustodopro.apk",
-  "sha256": "655DCC2676AB9686EF125FD89D15A2043C2EBBE3060DD2A6E07D1D53F66B2B03",
-  "versionCode": 5,
-  "versionName": "1.0.3",
-  "releaseNotes": "FocusToDoPro Android 1.0.3 - Bug fixes, custom clock, responsive reminder schedule, and performance improvements."
+{
+    "apkUrl":  "https://focustodopro.vercel.app/updates/focustodopro.apk?v=1.0.4",
+    "sha256":  "EE2CE829E36E263325B311AD84DD25C33084B14B2F2AD7B238CE6D335C948D32",
+    "versionCode":  6,
+    "versionName":  "1.0.4",
+    "releaseNotes":  "Focus PRO 1.0.4: safer sign-in and recovery, project history, productive time, responsive layouts, improved focus timer, backup recovery and reminder reliability."
 }

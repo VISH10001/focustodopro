@@ -1,7 +1,7 @@
 {
   "name": "focustodopro",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "type": "module",
   "scripts": {
     "test": "vitest run",
@@ -82,6 +82,10 @@
         "url": "https://focustodopro.vercel.app/updates/windows/",
         "channel": "latest"
       }
-    ]
-  }
+    ],
+    "portable": {
+      "artifactName": "FocusToDoPro-${version}-${arch}-portable.${ext}"
+    }
+  },
+  "description": "Focus PRO task planning, focus timer and productivity analytics"
 }

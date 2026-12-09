@@ -1,0 +1,27 @@
+import {describe,it,expect} from 'vitest';
+import {collectReminders,dueReminders,claimReminder,readReminderLedger} from './reminderSchedule.js';
+const task={id:'t',title:'QA',reminderType:'notification',reminderSchedule:'always',reminderTime:'10:00'};
+const project={id:'p',name:'QA project',reminderType:'alarm',reminderSchedule:'always',reminderTime:'10:00'};
+const at=(h,m,day=9)=>new Date(2026,11,day,h,m);
+const reminders=(patch={})=>collectReminders([{...task,...patch}]);
+describe('Reminder scheduling',()=>{
+ it('fires exactly at the due minute',()=>expect(dueReminders(reminders(),at(10,0))).toHaveLength(1));
+ it('does not fire early',()=>expect(dueReminders(reminders(),at(9,59))).toHaveLength(0));
+ it('recovers delayed delivery within one hour',()=>expect(dueReminders(reminders(),at(10,35))[0].late).toBe(true));
+ it('ignores stale occurrences older than an hour',()=>expect(dueReminders(reminders(),at(11,1))).toHaveLength(0));
+ it('daily recurrence is independent of task due date',()=>expect(dueReminders(reminders({dueDate:'2026-12-08'}),at(10,0))).toHaveLength(1));
+ it('specific date fires only on the chosen date',()=>{const r=reminders({reminderSchedule:'date',reminderDate:'2026-12-09'});expect(dueReminders(r,at(10,0))).toHaveLength(1);expect(dueReminders(r,at(10,0,10))).toHaveLength(0)});
+ it('legacy due-date-only reminders are date restricted',()=>expect(dueReminders(reminders({reminderSchedule:undefined,dueDate:'2026-12-08'}),at(10,0))).toHaveLength(0));
+ it('weekday recurrence obeys JS weekday index',()=>{expect(dueReminders(reminders({reminderSchedule:'weekdays',reminderWeekdays:[3]}),at(10,0))).toHaveLength(1);expect(dueReminders(reminders({reminderSchedule:'weekdays',reminderWeekdays:[4]}),at(10,0))).toHaveLength(0)});
+ it('empty weekdays never become daily',()=>expect(reminders({reminderSchedule:'weekdays',reminderWeekdays:[]})).toHaveLength(0));
+ it('excludes completed, archived, inactive and disabled items',()=>{for(const patch of [{completed:true},{archived:true},{inactive:true},{reminderType:'none'},{reminderType:undefined}])expect(reminders(patch)).toHaveLength(0);expect(collectReminders([],[{...project,completed:true}])).toHaveLength(0)});
+ it('rejects malformed times and dates',()=>{expect(reminders({reminderTime:'25:00'})).toHaveLength(0);expect(reminders({reminderSchedule:'date',reminderDate:'2026-02-30'})).toHaveLength(0)});
+ it('notification type overrides stale alarm boolean',()=>expect(reminders({reminderAlarm:true})[0].isAlarm).toBe(false));
+ it('scheduled project start date takes priority',()=>expect(collectReminders([],[{...project,startDate:'2026-12-10'}])[0].schedule).toBe('date'));
+ it('does not retroactively fire newly created reminders',()=>expect(dueReminders(reminders({createdTimestamp:at(10,10).toISOString()}),at(10,15))).toHaveLength(0));
+ it('catches previous date across midnight',()=>expect(dueReminders(reminders({reminderTime:'23:50'}),at(0,10,10))[0].key).toContain('2026-12-09:23:50'));
+ it('respects legacy fired markers',()=>expect(dueReminders(reminders({reminderTriggeredFor:'2026-12-09:10:00'}),at(10,0))).toHaveLength(0));
+ it('task and project IDs are distinct namespaces',()=>expect(dueReminders(collectReminders([task],[{...project,id:'t'}]),at(10,0)).map(e=>e.key)).toEqual(['task:t|2026-12-09:10:00','project:t|2026-12-09:10:00']));
+ it('persists claim, suppresses repeats after reload, permits next day',()=>{const m=new Map(),storage={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)},ledger={};const e=dueReminders(reminders(),at(10,0))[0];expect(claimReminder(storage,'qa',ledger,e,at(10,0).getTime())).toBe(true);expect(claimReminder(storage,'qa',{},e,at(10,0).getTime())).toBe(false);expect(dueReminders(reminders(),at(10,1),readReminderLedger(storage,'qa'))).toHaveLength(0);expect(dueReminders(reminders(),at(10,0,10),ledger)).toHaveLength(1)});
+ it('deduplicates in memory even if persistent storage fails',()=>{const storage={getItem(){return null},setItem(){throw Error('quota')}},ledger={},e=dueReminders(reminders(),at(10,0))[0];expect(claimReminder(storage,'qa',ledger,e)).toBe(true);expect(claimReminder(storage,'qa',ledger,e)).toBe(false)});
+});

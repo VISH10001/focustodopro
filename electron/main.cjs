@@ -1,9 +1,16 @@
-﻿const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 
 let mainWindow = null;
 let isUpdating = false;
+let updateRequest = null;
+let checkedUpdate = null;
+const releasePage = 'https://github.com/VISH10001/focustodopro/releases/latest';
+ipcMain.handle('open-web-auth', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw Error('Unauthorized request');
+  await shell.openExternal('https://focustodopro.vercel.app/');
+});
 
 const isPortable =
   Boolean(process.env.PORTABLE_EXECUTABLE_DIR) ||
@@ -15,23 +22,28 @@ autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
 
 // React popup is the single update UI for Windows.
-ipcMain.handle('check-for-updates', async () => {
-  if (!app.isPackaged || process.platform !== 'win32' || isPortable) return null;
-
-  try {
-    const result = await autoUpdater.checkForUpdates();
-    const info = result && result.updateInfo;
-    if (!info || info.version === app.getVersion()) return null;
-
-    return {
-      versionName: info.version,
-      currentVersion: app.getVersion(),
-      releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '',
-    };
-  } catch (error) {
-    console.error('Windows update check failed:', error);
-    throw new Error(error.message || 'Windows update check failed.');
+ipcMain.handle('check-for-updates', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw Error('Unauthorized request');
+  if (!app.isPackaged || process.platform !== 'win32') return null;
+  if (isUpdating) return checkedUpdate;
+  if (!updateRequest) {
+    updateRequest = (async () => {
+      const result = await autoUpdater.checkForUpdates();
+      const info = result?.updateInfo;
+      if (!result?.isUpdateAvailable || !info || info.version === app.getVersion()) {
+        checkedUpdate = null;
+        return null;
+      }
+      checkedUpdate = {
+        kind: isPortable ? 'manual' : 'windows',
+        versionName: info.version,
+        currentVersion: app.getVersion(),
+        releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '',
+      };
+      return checkedUpdate;
+    })().finally(() => {updateRequest = null;});
   }
+  return updateRequest;
 });
 
 autoUpdater.on('download-progress', (progress) => {
@@ -57,15 +69,16 @@ autoUpdater.on('before-quit-for-update', () => {
   }
 });
 
-ipcMain.handle('download-and-install-update', async () => {
-  if (!app.isPackaged || process.platform !== 'win32' || isPortable) {
-    throw new Error('Automatic updates are available in the installed Windows version only.');
+ipcMain.handle('download-and-install-update', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw Error('Unauthorized request');
+  if (!app.isPackaged || process.platform !== 'win32') throw Error('Update installation requires a packaged Windows app.');
+  if (!checkedUpdate) throw Error('Check for a newer update first.');
+  if (isPortable) {
+    await shell.openExternal(releasePage);
+    return {manual:true};
   }
-
-  if (isUpdating) {
-    return { started: true };
-  }
-
+  if (isUpdating) throw Error('An update is already running.');
+  isUpdating = true;
   try {
     // 1. Download the update package
     await autoUpdater.downloadUpdate();
@@ -115,6 +128,17 @@ function createWindow() {
     mainWindow.show();
   });
 
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const current = mainWindow?.webContents.getURL();
+    if (!current) return;
+    try {
+      const from = new URL(current), to = new URL(url);
+      if (from.protocol === 'file:' ? (to.protocol !== 'file:' || to.pathname !== from.pathname) : to.origin !== from.origin) {
+        event.preventDefault();
+        if (to.protocol === 'https:') void shell.openExternal(url);
+      }
+    } catch {event.preventDefault();}
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://')) {
       shell.openExternal(url);

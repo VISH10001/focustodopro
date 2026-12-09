@@ -1,106 +1,46 @@
-﻿import { Capacitor, registerPlugin } from '@capacitor/core';
-
-const AppUpdater = registerPlugin('AppUpdater');
-
-export const UPDATE_MANIFEST_URL =
-  'https://focustodopro.vercel.app/updates/update.json';
-
-export async function checkForAppUpdate() {
-  // 1. Android native Capacitor platform
-  if (Capacitor.isNativePlatform()) {
-    const [appInfo, response] = await Promise.all([
-      AppUpdater.getAppInfo(),
-      fetch(`${UPDATE_MANIFEST_URL}?t=${Date.now()}`, {
-        cache: 'no-store',
-      }),
-    ]);
-
-    if (!response.ok) {
-      throw new Error(`Update server returned HTTP ${response.status}`);
-    }
-
-    const update = await response.json();
-
-    if (
-      !Number.isInteger(Number(update.versionCode)) ||
-      !update.versionName ||
-      !update.apkUrl ||
-      !/^[a-f0-9]{64}$/i.test(update.sha256 || '') ||
-      !Number.isInteger(Number(appInfo.versionCode))
-    ) {
-      throw new Error('Invalid update information received from server.');
-    }
-
-    if (Number(update.versionCode) <= Number(appInfo.versionCode)) {
-      return null;
-    }
-
-    if (!update.apkUrl.startsWith('https://')) {
-      throw new Error('Update APK must use HTTPS.');
-    }
-
-    return {
-      ...update,
-      currentVersion: appInfo.versionName,
-      currentVersionCode: Number(appInfo.versionCode),
-    };
-  }
-
-  // 2. Windows Desktop (Electron)
-  if (typeof window !== 'undefined' && window.electronAPI?.checkForUpdates) {
-    try {
-      const electronResult = await window.electronAPI.checkForUpdates();
-      if (electronResult) return electronResult;
-    } catch (e) {
-      throw new Error(e.message || 'Windows update check failed.', { cause: e });
-    }
-  }
-
-  // Local development-only popup test (never active in production)
-  if (
-    import.meta.env.DEV &&
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('testUpdatePopup') === '1'
-  ) {
-    return {
-      versionCode: 4,
-      versionName: '1.0.2',
-      currentVersion: '1.0.1',
-      currentVersionCode: 3,
-      apkUrl: 'https://focustodopro.vercel.app/updates/focustodopro.apk',
-      sha256: 'D0EF1E91E8226E581E89FA29A2A3EE8409C3433447314BC25E624E89F9BBB304',
-      releaseNotes: 'LOCAL TEST: FocusToDoPro 1.0.2 update popup display test.'
-    };
-  }
-  // 3. Web browser: native app updates are not applicable here.
-  return null;
+import {Capacitor,registerPlugin} from '@capacitor/core';
+import {validateAndroidUpdate,validateWebUpdate} from './updatePolicy.js';
+const AppUpdater=registerPlugin('AppUpdater');
+export const UPDATE_MANIFEST_URL='https://focustodopro.vercel.app/updates/update.json';
+async function fetchJSON(url){
+ const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('Update server returned HTTP '+response.status);
+ return response.json();
 }
-
-export async function downloadAndInstallUpdate(update) {
-  if (Capacitor.isNativePlatform()) {
-    return AppUpdater.downloadAndInstall({
-      url: update.apkUrl,
-      sha256: update.sha256,
-    });
-  }
-
-  if (typeof window !== 'undefined' && window.electronAPI?.downloadAndInstallUpdate) {
-    return window.electronAPI.downloadAndInstallUpdate();
-  }
-
-  return null;
+export async function checkForAppUpdate(){
+ if(Capacitor.isNativePlatform()){
+  const [appInfo,update]=await Promise.all([AppUpdater.getAppInfo(),fetchJSON(UPDATE_MANIFEST_URL+'?t='+Date.now())]);
+  return validateAndroidUpdate(update,appInfo);
+ }
+ if(window.electronAPI?.checkForUpdates)return await window.electronAPI.checkForUpdates();
+ if(import.meta.env.PROD&&['http:','https:'].includes(location.protocol)){
+  const update=await fetchJSON('/version.json?t='+Date.now());
+  return validateWebUpdate(update,{buildId:import.meta.env.VITE_BUILD_ID,versionName:import.meta.env.VITE_APP_VERSION});
+ }
+ return null;
 }
-
-export function addUpdateDownloadListener(callback) {
-  if (Capacitor.isNativePlatform()) {
-    return AppUpdater.addListener('downloadProgress', callback);
+let installInProgress=false;
+export async function downloadAndInstallUpdate(update){
+ if(installInProgress)throw Error('An update is already running.');
+ installInProgress=true;
+ try{
+  if(Capacitor.isNativePlatform()){
+   const checked=validateAndroidUpdate(update,await AppUpdater.getAppInfo());
+   if(!checked)throw Error('This version is not newer than the installed app.');
+   return await AppUpdater.downloadAndInstall({url:checked.apkUrl,sha256:checked.sha256});
   }
-
-  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateDownloadProgress) {
-    return window.electronAPI.onUpdateDownloadProgress(callback);
+  if(window.electronAPI?.downloadAndInstallUpdate)return await window.electronAPI.downloadAndInstallUpdate();
+  if(update?.kind==='web'){
+   const newer=await checkForAppUpdate();
+   if(!newer)throw Error('The web release is already current.');
+   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch{/* network navigation remains the primary update path */}
+   location.reload();return {reloading:true};
   }
-
-  return { remove: () => {} };
+  throw Error('This platform does not support this installer.');
+ }finally{installInProgress=false}
 }
-
-
+export function addUpdateDownloadListener(callback){
+ if(Capacitor.isNativePlatform())return AppUpdater.addListener('downloadProgress',callback);
+ if(window.electronAPI?.onUpdateDownloadProgress)return window.electronAPI.onUpdateDownloadProgress(callback);
+ return {remove:()=>{}};
+}

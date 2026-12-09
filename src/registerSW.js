@@ -1,4 +1,4 @@
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && ['http:', 'https:'].includes(window.location.protocol) && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .then(() => console.log('FocusToDoPro offline support registered.'))

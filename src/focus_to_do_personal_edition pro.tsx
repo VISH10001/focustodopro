@@ -1,5 +1,7 @@
-﻿import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { loadUserData, saveUserData } from './cloudSync.js';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useSafeCloudSync } from './useSafeCloudSync.js';
+import { updateUserPassword, updateUserEmail } from './auth.js';
+import { validateSnapshot, parseBackup, backupEnvelope, saveRecovery } from './syncSafety.js';
 import {
   checkForAppUpdate,
   downloadAndInstallUpdate,
@@ -9,8 +11,10 @@ import {
   syncNativeReminders,
   requestNotificationPermission,
   checkNotificationPermission,
-  testNativeNotification
+  testNativeNotification,
+  usesNativeReminders
 } from './nativeNotifications.js';
+import { collectReminders, dueReminders, readReminderLedger, claimReminder } from './reminderSchedule.js';
 import {
   Search, Sun, Calendar, CalendarDays, CheckCircle2, Inbox, Plus, Play, Pause,
   Volume2, VolumeX, Maximize2, Minimize2, BarChart3,
@@ -21,6 +25,13 @@ import {
   Archive, RotateCcw
 } from 'lucide-react';
 import { WeekdaySelector } from './components/WeekdaySelector';
+import InterstellarFocus from './components/InterstellarFocus';
+import ReminderClock from './components/ReminderClock';
+import AppearanceSettings from './components/AppearanceSettings';
+import { useInterfaceAppearance } from './components/useInterfaceAppearance.js';
+import { takeElapsedSeconds, resumeStatus, nextCountdownCycle } from './focusClock.js';
+import { reportableSessions, mondayOf, captureSessionTask, sessionTiming } from './sessionIntegrity.js';
+import ProjectHistory from './components/ProjectHistory';
 
 // ============================================================================
 // 1. WEB AUDIO API SOUND & WHITE NOISE ENGINE (Zero External Audio Dependencies)
@@ -205,7 +216,8 @@ class SoundEngine {
     try {
       this.init();
       const now = this.ctx.currentTime;
-      const peak = Math.max(0.02, 0.28 * this.alarmVolume);
+      if (this.alarmVolume <= 0) return;
+      const peak = Math.max(0.001, 0.28 * this.alarmVolume);
 
       const patterns = {
         'Alien Fanfare': { freqs: [587.33, 880, 1174.66, 1567.98], wave: 'sine', step: 0.12 },
@@ -362,6 +374,13 @@ const PROJECT_PALETTE = [
 
 const INITIAL_PROJECTS = [];
 
+// Productive is the built-in category, represented by the existing unassigned task ID.
+const isProductiveTask = (task) => !task.projectId || task.projectId === 'none' || task.projectId === 'proj-na';
+const isProductiveSession = (session) => Boolean(session.taskId) && isProductiveTask(session);
+const sessionCategory = (session) => !session.taskId ? 'free-focus' : isProductiveSession(session) ? 'proj-na' : session.projectId;
+const categoryName = (id) => id === 'free-focus' ? 'Free Focus' : id === 'proj-na' || !id || id === 'none' ? 'Productive' : null;
+
+
 const getDateStr = (offsetDays = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -369,6 +388,26 @@ const getDateStr = (offsetDays = 0) => {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+};
+
+const format12Hour = (time) => {
+  if (typeof time !== 'string' || !time) return '';
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(time);
+  if (!match) return time;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return time;
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+};
+
+const formatFullDate = (dateStr) => {
+  if (typeof dateStr !== 'string' || !dateStr) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return dateStr;
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return dateStr;
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
 const formatHoursMins = (totalMins) => {
@@ -405,37 +444,7 @@ const TomatoIcon = ({ filled = true, size = 12 }) => (
 );
 
 const FocusLogoSVG = ({ size = 24 }) => (
-  <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0 rounded-xl">
-    <defs>
-      <linearGradient id="focusLogoGrad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#ffb14a" />
-        <stop offset="48%" stopColor="#ff6c55" />
-        <stop offset="100%" stopColor="#7d43e8" />
-      </linearGradient>
-    </defs>
-    <rect width="48" height="48" rx="12" fill="url(#focusLogoGrad)" />
-    {Array.from({ length: 12 }).map((_, i) => (
-      <line
-        key={i}
-        x1="24"
-        y1="7"
-        x2="24"
-        y2="11"
-        stroke="#ffffff"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        transform={`rotate(${i * 30} 24 24)`}
-      />
-    ))}
-    <path
-      d="M18 24.5 L22.5 29 L31 19.5"
-      fill="none"
-      stroke="#ffffff"
-      strokeWidth="3.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
+  <img src="/archer-logo.png" alt="Focus Pro Logo" width={size} height={size} className="shrink-0 rounded-xl" />
 );
 
 const TargetIconSVG = ({ size = 20 }) => (
@@ -467,6 +476,23 @@ const SidebarToggleSVG = ({ isOpen }) => (
     <rect x="3" y="3" width="18" height="18" rx="4" />
     <line x1="9" y1="3" x2="9" y2="21" />
     {isOpen ? <polyline points="15 9 12 12 15 15" /> : <polyline points="13 9 16 12 13 15" />}
+  </svg>
+);
+
+const RightPanelToggleSVG = ({ isOpen }) => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="3" y="3" width="18" height="18" rx="4" />
+    <line x1="15" y1="3" x2="15" y2="21" />
+    {isOpen ? <polyline points="9 9 12 12 9 15" /> : <polyline points="11 9 8 12 11 15" />}
   </svg>
 );
 
@@ -543,8 +569,10 @@ export default function App({ user, onLogout }) {
   const userStorageKey = (key) => `${key}_${user?.id ?? 'guest'}`;
   const todayStr = getDateStr(0);
   const weekEndStr = getDateStr(7);
-  const [cloudReady, setCloudReady] = useState(false);
-  const [cloudHasData, setCloudHasData] = useState(false);
+  const [hadLocalData] = useState(() => {
+    try { return ['projects','tasks','sessions','settings'].some(k => localStorage.getItem(userStorageKey('ftd_'+k+'_v2')) !== null); }
+    catch { return true; }
+  });
   // Online application update state
   const [availableUpdate, setAvailableUpdate] = useState(null);
   const [updateProgress, setUpdateProgress] = useState(0);
@@ -554,27 +582,6 @@ export default function App({ user, onLogout }) {
   const [updateMessage, setUpdateMessage] = useState('');
   const [updateStatus, setUpdateStatus] = useState('idle');
   const [updateError, setUpdateError] = useState('');
-
-  // One-time migration to wipe legacy demo data so the app starts completely fresh
-  useState(() => {
-    try {
-      if (!localStorage.getItem('ftd_clean_slate_v2')) {
-        [
-          'ftd_projects_v1',
-          'ftd_tasks_v1',
-          'ftd_sessions_v1',
-          'ftd_deleted_history_v1',
-          'ftd_settings_v1',
-          'ftd_tags_v1',
-          'ftd_folders_v1',
-          'ftd_tab_goals_v1',
-          'ftd_date_goals_v1',
-        ].forEach((k) => localStorage.removeItem(k));
-        localStorage.setItem('ftd_clean_slate_v2', 'true');
-      }
-    } catch (e) {}
-    return true;
-  });
 
   // Persistent State in localStorage
   const [projects, setProjects] = useState(() => {
@@ -654,7 +661,7 @@ export default function App({ user, onLogout }) {
   const addNotification = useCallback((title, message, type = 'info') => {
     setNotifications((prev) => [
       {
-        id: `notification-${Date.now()}`,
+        id: 'notification-' + (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2)),
         title,
         message,
         type,
@@ -765,7 +772,17 @@ export default function App({ user, onLogout }) {
 
   // Navigation & UI Modals
   const [activeView, setActiveView] = useState('workspace'); // 'workspace' | 'focus' | 'reports' | 'settings'
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !window.matchMedia('(max-width: 899px)').matches);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(() => !window.matchMedia('(max-width: 899px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 899px)');
+    const onChange = e => { setIsSidebarOpen(!e.matches); setIsRightPanelOpen(!e.matches); };
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+  const closeMobileSidebar = () => {
+    if (window.matchMedia('(max-width: 899px)').matches) setIsSidebarOpen(false);
+  };
   const [isTabViewExpanded, setIsTabViewExpanded] = useState(true);
   const [isProjectViewExpanded, setIsProjectViewExpanded] = useState(true);
   const [isEditingProjectSectionTitle, setIsEditingProjectSectionTitle] = useState(false);
@@ -885,7 +902,7 @@ export default function App({ user, onLogout }) {
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
   const [reminderModalContext, setReminderModalContext] = useState('task');
   const [isTimeClockPickerOpen, setIsTimeClockPickerOpen] = useState(false);
-  const [timePickerMode, setTimePickerMode] = useState('hours'); // 'hours' | 'minutes'
+
   const [isProjectScheduleModalOpen, setIsProjectScheduleModalOpen] = useState(false);
   const [schedulingProject, setSchedulingProject] = useState(null);
   const [swipeTransitionDirection, setSwipeTransitionDirection] = useState(null);
@@ -913,6 +930,7 @@ export default function App({ user, onLogout }) {
   const [newProjectStartTime, setNewProjectStartTime] = useState('');
   const [expandedProjects, setExpandedProjects] = useState({});
   const [projectMenuId, setProjectMenuId] = useState(null);
+  const [projectHistoryId, setProjectHistoryId] = useState(null);
   const [taskMenuId, setTaskMenuId] = useState(null);
   const [editingProject, setEditingProject] = useState(null);
   const [deletingProject, setDeletingProject] = useState(null);
@@ -941,81 +959,6 @@ export default function App({ user, onLogout }) {
   const [newFolderName, setNewFolderName] = useState('');
 
 
-  // Load this user's data from Supabase
-  
-
-// Load this user's data from Supabase
-useEffect(() => {
-  let cancelled = false;
-
-  async function loadCloudData() {
-    if (!user?.id || user.isLocal) return;
-
-    try {
-      const cloudData = await loadUserData(user.id);
-
-      if (cancelled) return;
-
-      // First-time setup: create the user's initial cloud record
-      if (!cloudData) {
-        await saveUserData(user.id, {
-          projects,
-          tasks,
-          sessions,
-          deletedHistory,
-          settings,
-          dateGoals,
-          tabGoals,
-          tags,
-          folders,
-        });
-
-        if (cancelled) return;
-
-        setCloudHasData(true);
-        setCloudReady(true);
-        return;
-      }
-
-      // Existing cloud data: load it into the application
-      setProjects(cloudData.projects ?? INITIAL_PROJECTS);
-      setTasks(cloudData.tasks ?? createInitialTasks());
-      setSessions(cloudData.sessions ?? createInitialSessions());
-      setDeletedHistory(
-        cloudData.deletedHistory ?? { projects: [], tasks: [] }
-      );
-      setSettings({
-        ...DEFAULT_SETTINGS,
-        ...(cloudData.settings ?? {}),
-      });
-      setDateGoals(cloudData.dateGoals ?? {});
-      setTabGoals(cloudData.tabGoals ?? {});
-      setTags(cloudData.tags ?? []);
-      setFolders(cloudData.folders ?? []);
-
-      setCloudHasData(true);
-      setCloudReady(true);
-
-    } catch (error) {
-      console.warn('Cloud data unavailable. Continuing with local data:', error);
-
-      if (!cancelled) {
-        setCloudHasData(false);
-        setCloudReady(true);
-      }
-    }
-  }
-
-  loadCloudData();
-
-  return () => {
-    cancelled = true;
-  };
-}, [user?.id]);
-
-
-
-
   useEffect(() => {
     try {
       localStorage.setItem(userStorageKey('ftd_tags_v2'), JSON.stringify(tags));
@@ -1040,41 +983,16 @@ useEffect(() => {
     } catch (e) {}
   }, [dateGoals]);
 
-  // Automatically sync changes to this user's cloud account
-  useEffect(() => {
-    if (!user?.id || user.isLocal || !cloudReady || !cloudHasData) return;
-
-    const timeout = setTimeout(() => {
-      saveUserData(user.id, {
-        projects,
-        tasks,
-        sessions,
-        deletedHistory,
-        settings,
-        dateGoals,
-        tabGoals,
-        tags,
-        folders,
-      }).catch((error) => {
-        console.error('Cloud save failed:', error);
-      });
-    }, 1000);
-
-    return () => clearTimeout(timeout);
-  }, [
-    user?.id,
-    cloudReady,
-    cloudHasData,
-    projects,
-    tasks,
-    sessions,
-    deletedHistory,
-    settings,
-    dateGoals,
-    tabGoals,
-    tags,
-    folders,
-  ]);
+  const syncSnapshot = useMemo(() => ({
+    projects, tasks, sessions, deletedHistory, settings, dateGoals, tabGoals, tags, folders,
+  }), [projects, tasks, sessions, deletedHistory, settings, dateGoals, tabGoals, tags, folders]);
+  const validateCloudSnapshot = useCallback(data => validateSnapshot(data, DEFAULT_SETTINGS), []);
+  const applyCloudSnapshot = useCallback(data => {
+    setProjects(data.projects); setTasks(data.tasks); setSessions(data.sessions);
+    setDeletedHistory(data.deletedHistory); setSettings(data.settings);
+    setDateGoals(data.dateGoals); setTabGoals(data.tabGoals); setTags(data.tags); setFolders(data.folders);
+  }, []);
+  const cloudSync = useSafeCloudSync({user, snapshot: syncSnapshot, validate: validateCloudSnapshot, apply: applyCloudSnapshot, hadLocal: hadLocalData});
 
   // Live 1-second clock tick for the 24-hour Study Trend live time indicator
   useEffect(() => {
@@ -1087,15 +1005,59 @@ useEffect(() => {
   // Timer & Focus State
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [timerMode, setTimerMode] = useState('countdown'); // 'countdown' | 'stopwatch'
-  const [timerStatus, setTimerStatus] = useState('idle'); // 'idle' | 'running' | 'paused' | 'break'
+  const [timerStatus, setTimerStatusState] = useState('idle');
   const [secondsLeft, setSecondsLeft] = useState(() => settings.pomodoroLength * 60);
-  const secondsLeftRef = useRef(secondsLeft);
-  const timerCompletionHandledRef = useRef(false);
-
-  useEffect(() => {
-    secondsLeftRef.current = secondsLeft;
-  }, [secondsLeft]);
   const [elapsedStopwatchSecs, setElapsedStopwatchSecs] = useState(0);
+  const secondsLeftRef = useRef(secondsLeft);
+  const stopwatchRef = useRef(0);
+  const timerStatusRef = useRef('idle');
+  const clockRef = useRef({anchor:null, phase:'running', duration:settings.pomodoroLength * 60});
+  useEffect(() => { secondsLeftRef.current = secondsLeft; }, [secondsLeft]);
+  useEffect(() => { stopwatchRef.current = elapsedStopwatchSecs; }, [elapsedStopwatchSecs]);
+  const setTimerStatus = useCallback((requested, taskOverride) => {
+    const clock = clockRef.current;
+    const previous = timerStatusRef.current;
+    const next = resumeStatus(requested, previous, clock.phase);
+    if (previous === next) return;
+    const wasActive = previous === 'running' || previous === 'break';
+    const active = next === 'running' || next === 'break';
+    if (wasActive && next === 'paused') {
+      const delta = takeElapsedSeconds(clock);
+      clock.lastActiveEnd = Date.now();
+      if (timerMode === 'stopwatch' && previous === 'running') {
+        stopwatchRef.current += delta;
+        setElapsedStopwatchSecs(stopwatchRef.current);
+      } else {
+        secondsLeftRef.current = Math.max(0, secondsLeftRef.current - delta);
+        setSecondsLeft(secondsLeftRef.current);
+      }
+    }
+    if (active && previous === 'idle') {
+      clock.duration = (next === 'break' ? settings.shortBreakLength : settings.pomodoroLength) * 60;
+      secondsLeftRef.current = clock.duration;
+      setSecondsLeft(clock.duration);
+      stopwatchRef.current = 0;
+      setElapsedStopwatchSecs(0);
+    }
+    if (next === 'running' && (previous === 'idle' || previous === 'break')) {
+      clock.attribution = captureSessionTask(taskOverride ?? tasks.find(t => t.id === selectedTaskId), projects);
+      clock.startedAt = Date.now();
+      clock.lastActiveEnd = null;
+      clock.sessionId = 's-' + globalThis.crypto.randomUUID();
+    }
+    if (next === 'running') clock.lastActiveEnd = null;
+    if (active) clock.phase = next;
+    if (active && (!wasActive || previous !== next)) clock.anchor = Date.now();
+    if (!active) clock.anchor = null;
+    timerStatusRef.current = next;
+    setTimerStatusState(next);
+  }, [timerMode, settings.pomodoroLength, settings.shortBreakLength, tasks, projects, selectedTaskId]);
+  useEffect(() => {
+    if (timerStatus === 'idle' && timerMode === 'countdown') {
+      secondsLeftRef.current = settings.pomodoroLength * 60;
+      setSecondsLeft(secondsLeftRef.current);
+    }
+  }, [timerStatus, timerMode, settings.pomodoroLength]);
   const [whiteNoise, setWhiteNoise] = useState('off');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFlipClockFullscreen, setIsFlipClockFullscreen] = useState(false);
@@ -1136,7 +1098,10 @@ useEffect(() => {
   const [accountModal, setAccountModal] = useState(null);
   const [pendingBackupRestore, setPendingBackupRestore] = useState(null);
   const [tempEmail, setTempEmail] = useState('');
+  const [emailBusy,setEmailBusy]=useState(false);
   const [tempPassword, setTempPassword] = useState('');
+  const [tempPasswordConfirm,setTempPasswordConfirm]=useState('');
+  const [passwordBusy,setPasswordBusy]=useState(false);
   const [openAlarmDropdown, setOpenAlarmDropdown] = useState(null);
   const avatarInputRef = useRef(null);
   const backupInputRef = useRef(null);
@@ -1198,29 +1163,37 @@ useEffect(() => {
     return `${String(hour24).padStart(2, '0')}:${tempReminderMinute.padStart(2, '0')}`;
   };
 
+  const updateNotifiedRef=useRef(new Set());
+  const updateCheckBusyRef=useRef(false);
   // Automatic online update checks
   useEffect(() => {
     let active = true;
     let progressHandle = null;
 
     const checkUpdate = async () => {
-      if (!navigator.onLine) return;
-
+      if (!navigator.onLine || updateCheckBusyRef.current) return;
+      updateCheckBusyRef.current=true;
       try {
         const update = await checkForAppUpdate();
 
         if (active && update) {
           setAvailableUpdate(update);
+          const id=update.buildId||update.versionName;
+          if(!updateNotifiedRef.current.has(id)){
+            updateNotifiedRef.current.add(id);
+            addNotification('Application update available','FocusToDoPro '+update.versionName+' is available. Use Check for Updates to install.','info');
+          }
         }
       } catch (error) {
         console.warn('FocusToDoPro update check failed:', error);
-      }
+      } finally {updateCheckBusyRef.current=false;}
     };
 
     checkUpdate();
 
-    const intervalId = setInterval(checkUpdate, 6 * 60 * 60 * 1000);
+    const intervalId = setInterval(checkUpdate, 15 * 60 * 1000);
     window.addEventListener('online', checkUpdate);
+    window.addEventListener('focus', checkUpdate);
 
     Promise.resolve(addUpdateDownloadListener((event) => {
       if (active) {
@@ -1248,24 +1221,38 @@ useEffect(() => {
       active = false;
       clearInterval(intervalId);
       window.removeEventListener('online', checkUpdate);
+      window.removeEventListener('focus', checkUpdate);
       progressHandle?.remove();
     };
   }, []);
 
-  // Sync native Android background alarms and request permission
+  // Browser permission must be requested from a deliberate user action.
+  const [reminderPermission, setReminderPermission] = useState(false);
+  const [nativeReminderReady, setNativeReminderReady] = useState(false);
+  const activeReminders = useMemo(() => collectReminders(tasks, projects), [tasks, projects]);
+  const nativeReminderSignature = JSON.stringify(activeReminders.map(({legacyKey, createdAt, itemId, ...r}) => r));
   useEffect(() => {
-    requestNotificationPermission().catch(() => {});
+    let active = true;
+    const refresh = () => checkNotificationPermission().then(value => { if (active) setReminderPermission(Boolean(value)); });
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
   }, []);
-
   useEffect(() => {
-    syncNativeReminders(tasks, projects).catch((err) => {
-      console.warn('Native reminder sync failed:', err);
-    });
-  }, [tasks, projects]);
+    if (!usesNativeReminders()) return;
+    let active = true;
+    syncNativeReminders(JSON.parse(nativeReminderSignature)).then(ok => {
+      if (active) setNativeReminderReady(Boolean(ok));
+    }).catch(() => { if (active) setNativeReminderReady(false); });
+    return () => { active = false; };
+  }, [nativeReminderSignature, reminderPermission]);
+  const reminderLedgerKey = userStorageKey('ftd_reminder_ledger_v3');
+  const reminderLedgerRef = useRef(null);
+  if (reminderLedgerRef.current === null) reminderLedgerRef.current = readReminderLedger(localStorage, reminderLedgerKey);
   // Only sessions >= 15 minutes affect statistics, trends, and reports
   const validSessions = useMemo(
-    () => sessions.filter((s) => (Number(s.durationMins) || 0) >= 15),
-    [sessions]
+    () => reportableSessions(sessions, todayStr),
+    [sessions, todayStr]
   );
 
   // Real-time Streak (>= 15m/day) & Daily Achievement Medals (Bronze, Silver, Gold, Uranium)
@@ -1585,7 +1572,7 @@ useEffect(() => {
   // 7. POMODORO COMPLETION, TIMER INTERVAL & DRUM-ROLL HANDLERS
   // ============================================================================
   const completePomodoroSession = useCallback(
-    (completedMins, isManualStop = false) => {
+    (completedMins, isManualStop = false, endMs = Date.now()) => {
       const safeMins = Math.max(0, Math.round(completedMins));
       if (safeMins < 15) {
         if (isManualStop) {
@@ -1594,27 +1581,19 @@ useEffect(() => {
         return;
       }
 
-      const taskObj = tasks.find((t) => t.id === selectedTaskId);
-      const projObj = taskObj
-        ? projects.find((p) => p.id === taskObj.projectId)
-        : projects[0];
-      const now = new Date();
-      const endHour = now.getHours() + now.getMinutes() / 60;
-      const startHour = Math.max(0, endHour - safeMins / 60);
-
+      const clock = clockRef.current;
+      const attribution = clock.attribution || captureSessionTask(tasks.find(t => t.id === selectedTaskId), projects);
+      const taskObj = tasks.find(t => t.id === attribution.taskId);
+      const id = clock.sessionId || 's-' + globalThis.crypto.randomUUID();
+      if (clock.savedSessionId === id) return;
+      clock.savedSessionId = id;
       const newSession = {
-        id: `s-${Date.now()}`,
-        date: getDateStr(0),
-        taskId: taskObj ? taskObj.id : '',
-        taskTitle: taskObj ? taskObj.title : 'Focus Session',
-        projectId: projObj ? projObj.id : 'proj-na',
-        projectName: projObj ? projObj.name : 'Tasks',
-        projectColor: projObj ? projObj.color : '#3b82f6',
-        startHour,
+        id,
+        ...attribution,
+        ...sessionTiming(clock.startedAt ?? endMs - safeMins * 60000, endMs),
         durationMins: safeMins,
       };
-
-      setSessions((prev) => [...prev, newSession]);
+      setSessions(prev => prev.some(s => s.id === id) ? prev : [...prev, newSession]);
 
       if (taskObj) {
         setTasks((prev) =>
@@ -1629,184 +1608,93 @@ useEffect(() => {
     [tasks, projects, selectedTaskId, showToast]
   );
 
-  // Main Countdown / Stopwatch Ticker
+  // The interval only refreshes the UI. Elapsed wall-clock time is authoritative.
   useEffect(() => {
     if (timerStatus !== 'running' && timerStatus !== 'break') return;
-
-    const interval = setInterval(() => {
+    const tick = () => {
+      if (timerStatusRef.current !== timerStatus) return;
+      const clock = clockRef.current;
+      const delta = takeElapsedSeconds(clock);
       if (timerMode === 'stopwatch' && timerStatus === 'running') {
-        setElapsedStopwatchSecs((prev) => prev + 1);
-        return;
-      }
-
-      const currentSeconds = secondsLeftRef.current;
-
-      if (currentSeconds <= 1) {
-        if (timerCompletionHandledRef.current) return;
-
-        // Prevent duplicate completion side effects.
-        timerCompletionHandledRef.current = true;
-
-        if (timerStatus === 'running') {
-          completePomodoroSession(settings.pomodoroLength, false);
-
-          const completedTaskForNotification = tasks.find(
-            (task) => task.id === selectedTaskId
-          );
-
-          addNotification(
-            'Focus Session Completed',
-            `${completedTaskForNotification ? completedTaskForNotification.title : 'Focus Session'} completed successfully (${settings.pomodoroLength} minutes).`,
-            'pomodoro'
-          );
-
-          soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
-
-          if (settings.disableBreak) {
-            const nextSeconds = settings.pomodoroLength * 60;
-            secondsLeftRef.current = nextSeconds;
-            setSecondsLeft(nextSeconds);
-            setTimerStatus(settings.autoStartNext ? 'running' : 'idle');
-          } else {
-            const nextSeconds = settings.shortBreakLength * 60;
-            secondsLeftRef.current = nextSeconds;
-            setSecondsLeft(nextSeconds);
-            setTimerStatus(settings.autoStartBreak ? 'break' : 'idle');
-          }
-        } else {
-          addNotification(
-            'Break Completed',
-            'Your break is over. Time to start your next focus session!',
-            'break'
-          );
-
-          soundEngine.playAlarm(settings.breakAlarm || 'Marimba Chime');
-
-          const nextSeconds = settings.pomodoroLength * 60;
-          secondsLeftRef.current = nextSeconds;
-          setSecondsLeft(nextSeconds);
-          setTimerStatus(settings.autoStartNext ? 'running' : 'idle');
+        if (delta > 0) {
+          stopwatchRef.current += delta;
+          setElapsedStopwatchSecs(stopwatchRef.current);
         }
-
         return;
       }
-
-      // A new timer cycle is ready after its seconds have been reset.
-      if (timerCompletionHandledRef.current) {
-        timerCompletionHandledRef.current = false;
+      const previousRemaining = secondsLeftRef.current;
+      const remaining = Math.max(0, previousRemaining - delta);
+      if (remaining > 0) {
+        if (delta > 0) {
+          secondsLeftRef.current = remaining;
+          setSecondsLeft(remaining);
+        }
+        return;
       }
-
-      const nextSeconds = currentSeconds - 1;
-      secondsLeftRef.current = nextSeconds;
-      setSecondsLeft(nextSeconds);
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [
-    timerStatus,
-    timerMode,
-    settings.pomodoroLength,
-    settings.shortBreakLength,
-    settings.disableBreak,
-    settings.autoStartNext,
-    settings.autoStartBreak,
-    settings.focusAlarm,
-    settings.breakAlarm,
-    completePomodoroSession,
-    tasks,
-    selectedTaskId,
-    addNotification,
-  ]);
-  // Scheduled Task Reminder & Alarm Checker
+      // Complete only the current cycle, even after a long suspension.
+      // Never manufacture additional auto-started sessions for time spent asleep.
+      setIsStopConfirmOpen(false);
+      const phase = timerStatus;
+      const finishedMins = clock.duration / 60;
+      const next = nextCountdownCycle(phase, settings);
+      const completedAt = Math.min(Date.now(), clock.anchor - Math.max(0, delta - previousRemaining) * 1000);
+      if (phase === 'running') completePomodoroSession(finishedMins, false, completedAt);
+      clock.anchor = Date.now();
+      clock.duration = next.seconds;
+      secondsLeftRef.current = next.seconds;
+      setSecondsLeft(next.seconds);
+      setTimerStatus(next.status);
+      if (phase === 'running' && next.status === 'running') {
+        clock.attribution = captureSessionTask(tasks.find(t => t.id === selectedTaskId), projects);
+        clock.startedAt = Date.now();
+        clock.lastActiveEnd = null;
+        clock.sessionId = 's-' + globalThis.crypto.randomUUID();
+      }
+      if (phase === 'running') {
+        const task = tasks.find(t => t.id === selectedTaskId);
+        addNotification('Focus Session Completed', `${task ? task.title : 'Focus Session'} completed successfully (${finishedMins} minutes).`, 'pomodoro');
+        soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
+      } else {
+        addNotification('Break Completed', 'Your break is over. Time to start your next focus session!', 'break');
+        soundEngine.playAlarm(settings.breakAlarm || 'Marimba Chime');
+      }
+    };
+    const interval = setInterval(tick, 250);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [timerStatus, timerMode, settings, setTimerStatus, completePomodoroSession, tasks, projects, selectedTaskId, addNotification]);
+  // Device-local occurrence tracking; no cloud writes just for reminder delivery.
   useEffect(() => {
     const checkReminders = () => {
       const now = new Date();
-      const curDate = getDateStr(0);
-      const curTime = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
-      const reminderKey = `${curDate}:${curTime}`;
-      const matchesSchedule = (item) => {
-        if (item.reminderSchedule === 'weekdays') {
-          return (item.reminderWeekdays || []).includes(now.getDay());
+      for (const event of dueReminders(activeReminders, now, reminderLedgerRef.current)) {
+        if (!claimReminder(localStorage, reminderLedgerKey, reminderLedgerRef.current, event, now.getTime())) continue;
+        const message = event.body + ' (' + event.time + ')' + (event.late ? ' — delayed reminder' : '');
+        showToast(message);
+        addNotification(event.title, message, 'reminder');
+        if (usesNativeReminders() && nativeReminderReady) continue;
+        if (event.isAlarm) soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
+        else soundEngine.playTechClick('Quantum Sonar');
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification(event.title, {body:message, tag:event.key, silent:true}); } catch {}
         }
-        if (item.reminderSchedule === 'date' || item.startDate) {
-          const targetDate = item.reminderDate || item.startDate;
-          return targetDate === curDate;
-        }
-        return !item.dueDate || item.dueDate === curDate;
-      };
-
-      tasks.forEach((t) => {
-        if (
-          !t.completed &&
-          t.reminderTime === curTime &&
-          t.reminderType !== 'none' &&
-          matchesSchedule(t) &&
-          t.reminderTriggeredFor !== reminderKey
-        ) {
-          if (t.reminderAlarm || t.reminderType === 'alarm') {
-            soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
-          } else {
-            soundEngine.playTechClick('Quantum Sonar');
-          }
-          const toastText = `Reminder: "${t.title}" (${curTime})`;
-          showToast(toastText);
-          addNotification('Task Reminder', `${t.title} is due now (${curTime}).`, 'reminder');
-          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            try {
-              new Notification('Task Reminder', {
-                body: `${t.title} is due now (${curTime}).`,
-                icon: '/favicon.svg',
-              });
-            } catch (e) {}
-          }
-          setTasks((prev) =>
-            prev.map((item) =>
-              item.id === t.id ? { ...item, reminderTriggeredFor: reminderKey } : item
-            )
-          );
-        }
-      });
-
-      projects.forEach((project) => {
-        const pTime = project.reminderTime || project.startTime;
-        const pType = project.reminderType || (project.startDate ? 'notification' : 'none');
-        if (
-          !project.archived &&
-          !project.inactive &&
-          pType !== 'none' &&
-          pTime === curTime &&
-          matchesSchedule(project) &&
-          project.reminderTriggeredFor !== reminderKey
-        ) {
-          if (pType === 'alarm') {
-            soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
-          } else {
-            soundEngine.playTechClick('Quantum Sonar');
-          }
-          const isDateSchedule = project.reminderSchedule === 'date' || Boolean(project.startDate);
-          const prefix = isDateSchedule ? 'Scheduled Project' : "Today's Project";
-          const message = `${prefix}: ${project.name}. Don't forget to work on this project today.`;
-          showToast(message);
-          addNotification('Project Reminder', message, 'reminder');
-          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            try {
-              new Notification(prefix, {
-                body: message,
-                icon: '/favicon.svg',
-              });
-            } catch (e) {}
-          }
-          setProjects((prev) => prev.map((item) =>
-            item.id === project.id ? { ...item, reminderTriggeredFor: reminderKey } : item
-          ));
-        }
-      });
+      }
     };
-    const timer = setInterval(checkReminders, 10000);
-    return () => clearInterval(timer);
-  }, [tasks, projects, settings.focusAlarm, settings.alarmSound, showToast, addNotification]);
+    checkReminders();
+    const interval = setInterval(checkReminders, 5000);
+    window.addEventListener('focus', checkReminders);
+    document.addEventListener('visibilitychange', checkReminders);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkReminders);
+      document.removeEventListener('visibilitychange', checkReminders);
+    };
+  }, [activeReminders, reminderLedgerKey, nativeReminderReady, settings.focusAlarm, showToast, addNotification]);
 
   const updateFlexibleMinutes = (mins) => {
     const clamped = Math.max(1, Math.min(480, Math.round(mins)));
@@ -1896,13 +1784,20 @@ useEffect(() => {
   };
 
   const handleConfirmStopPomodoro = () => {
-    const elapsedMins =
-      timerMode === 'countdown'
-        ? Math.floor((settings.pomodoroLength * 60 - secondsLeft) / 60)
-        : Math.floor(elapsedStopwatchSecs / 60);
-    completePomodoroSession(elapsedMins, true);
+    // Ignore a stale or repeated confirmation after a cycle has already ended.
+    if (timerStatusRef.current === 'idle') {
+      setIsStopConfirmOpen(false);
+      return;
+    }
+    if (timerStatusRef.current === 'running' || timerStatusRef.current === 'break') setTimerStatus('paused');
+    const elapsedMins = timerMode === 'countdown'
+      ? Math.floor((clockRef.current.duration - secondsLeftRef.current) / 60)
+      : Math.floor(stopwatchRef.current / 60);
+    if (clockRef.current.phase !== 'break') completePomodoroSession(elapsedMins, true, clockRef.current.lastActiveEnd ?? Date.now());
     setTimerStatus('idle');
-    setSecondsLeft(settings.pomodoroLength * 60);
+    secondsLeftRef.current = settings.pomodoroLength * 60;
+    stopwatchRef.current = 0;
+    setSecondsLeft(secondsLeftRef.current);
     setElapsedStopwatchSecs(0);
     setIsStopConfirmOpen(false);
   };
@@ -2064,11 +1959,11 @@ useEffect(() => {
       all: 'All',
       someday: 'Someday',
       completed: 'Completed',
-      tasks: 'Tasks',
+      tasks: 'Productive Task',
     };
     if (smartMap[activeFilter]) return { title: smartMap[activeFilter] };
     const proj = projects.find((p) => p.id === activeFilter);
-    return { title: proj ? proj.name : 'Tasks' };
+    return { title: proj ? proj.name : 'Productive Task' };
   }, [
     activeFilter,
     activeTabOffset,
@@ -2144,6 +2039,8 @@ useEffect(() => {
       list = list.filter((t) => t.estPomodoros === 2);
     } else if (activeFilter === 'lowPriority') {
       list = list.filter((t) => t.estPomodoros <= 1);
+    } else if (activeFilter === 'tasks') {
+      list = list.filter(isProductiveTask);
     } else if (activeFilter === 'completed') {
       list = list.filter((t) => t.completed);
     } else if (activeFilter.startsWith('proj-')) {
@@ -2194,6 +2091,7 @@ useEffect(() => {
   const sidebarCounts = useMemo(() => {
     const incomplete = tasks.filter((t) => !t.completed && !t.archived);
     const todayTasks = incomplete.filter((t) => t.dueDate === todayStr);
+    const productiveTasks = incomplete.filter(isProductiveTask);
     const weekTasks = incomplete.filter(
       (t) => t.dueDate && t.dueDate >= todayStr && t.dueDate <= weekEndStr
     );
@@ -2217,8 +2115,8 @@ useEffect(() => {
         ),
       },
       all: {
-        count: incomplete.length,
-        mins: incomplete.reduce(
+        count: productiveTasks.length,
+        mins: productiveTasks.reduce(
           (acc, t) =>
             acc +
             Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength,
@@ -2290,6 +2188,7 @@ useEffect(() => {
       .filter((s) => {
         if (s.date !== targetDateStr) return false;
         if (isProjectTab) return projectScopeIds.has(s.projectId);
+        if (activeFilter === 'tasks') return isProductiveSession(s);
         return true;
       })
       .reduce((acc, s) => acc + s.durationMins, 0);
@@ -2297,6 +2196,8 @@ useEffect(() => {
     const elapsedMins =
       activeFilter === 'today'
         ? selectedDayFocusMins
+        : activeFilter === 'tasks'
+        ? validSessions.filter(isProductiveSession).reduce((acc, s) => acc + Number(s.durationMins), 0)
         : isProjectTab
         ? validSessions
             .filter((s) => projectScopeIds.has(s.projectId))
@@ -2336,13 +2237,14 @@ useEffect(() => {
     const todaySessions = validSessions.filter((s) => s.date === todayStr);
     const todayFocusMins = todaySessions.reduce((acc, s) => acc + s.durationMins, 0);
 
-    const weekStartStr = getDateStr(-6);
+    const weekStartStr = mondayOf(todayStr);
     const weekSessions = validSessions.filter(
       (s) => s.date >= weekStartStr && s.date <= todayStr
     );
     const weekFocusMins = weekSessions.reduce((acc, s) => acc + s.durationMins, 0);
 
-    const totalFocusMins = validSessions.reduce((acc, s) => acc + s.durationMins, 0);
+    const totalFocusMins = validSessions.reduce((acc, s) => acc + Number(s.durationMins), 0);
+    const productiveMins = validSessions.filter(isProductiveSession).reduce((acc, s) => acc + Number(s.durationMins), 0);
 
     const activeCompletedToday = tasks.filter(
       (t) => t.completed && (t.completedDate || todayStr) === todayStr
@@ -2364,24 +2266,19 @@ useEffect(() => {
     }).length;
     const weekCompletedTasks = activeCompletedWeek + deletedCompletedWeek;
 
-    const totalCompletedTasks =
-      tasks.filter((t) => t.completed).length +
-      (deletedHistory.tasks || []).filter((t) => t.completed).length;
-
     const distMap = {};
     validSessions.forEach((s) => {
-      if (!distMap[s.projectId]) {
-        const proj =
-          projects.find((p) => p.id === s.projectId) ||
-          (deletedHistory.projects || []).find((p) => p.id === s.projectId);
-        distMap[s.projectId] = {
-          id: s.projectId,
-          name: proj ? proj.name : s.projectName || 'Tasks',
-          color: proj ? proj.color : s.projectColor || '#3b82f6',
+      const id = sessionCategory(s);
+      if (!distMap[id]) {
+        const proj = projects.find((p) => p.id === id) || (deletedHistory.projects || []).find((p) => p.id === id);
+        distMap[id] = {
+          id,
+          name: categoryName(id) || proj?.name || s.projectName || 'Unknown project',
+          color: id === 'free-focus' ? '#94a3b8' : proj?.color || s.projectColor || '#3b82f6',
           mins: 0,
         };
       }
-      distMap[s.projectId].mins += s.durationMins;
+      distMap[id].mins += Number(s.durationMins);
     });
     const projectDistribution = Object.values(distMap).sort((a, b) => b.mins - a.mins);
 
@@ -2394,15 +2291,15 @@ useEffect(() => {
       totalFocusMins,
       todayCompletedTasks,
       weekCompletedTasks,
-      totalCompletedTasks,
+      productiveMins,
       projectDistribution,
       totalDistMins,
     };
   }, [validSessions, tasks, deletedHistory, projects, todayStr]);
 
   const currentActiveTask = useMemo(
-    () => tasks.find((t) => t.id === selectedTaskId) || activeTasks[0] || null,
-    [tasks, selectedTaskId, activeTasks]
+    () => tasks.find((t) => t.id === selectedTaskId) || null,
+    [tasks, selectedTaskId]
   );
 
   // ============================================================================
@@ -2415,7 +2312,7 @@ useEffect(() => {
 
     const targetProjectId = activeFilter.startsWith('proj-')
       ? activeFilter
-      : newTaskProjectId === 'none'
+      : activeFilter === 'tasks' || !projects.some(p => p.id === newTaskProjectId && !p.archived)
       ? ''
       : newTaskProjectId;
 
@@ -2432,7 +2329,7 @@ useEffect(() => {
         : newTaskDue === 'today'
         ? todayStr
         : newTaskDue === 'week'
-        ? newTaskCustomDate || weekEndStr
+        ? (newTaskCustomDate && newTaskCustomDate >= todayStr && currentWeekDays.some(day => day.dateStr === newTaskCustomDate) ? newTaskCustomDate : currentWeekDays[6].dateStr)
         : '';
 
     const hasReminder = newTaskReminderType !== 'none' && Boolean(newTaskReminderTime);
@@ -2445,6 +2342,7 @@ useEffect(() => {
       completedPomodoros: 0,
       completed: false,
       createdAt: todayStr,
+      createdTimestamp: new Date().toISOString(),
       notes: [],
       dueDate,
       completedDate: null,
@@ -2487,7 +2385,8 @@ useEffect(() => {
         ? {
             ...t,
             completed: wasCompleted,
-            completedDate: wasCompleted ? todayStr : null,
+            completedDate: wasCompleted ? getDateStr(0) : null,
+            completedTimestamp: wasCompleted ? new Date().toISOString() : null,
             completedPomodoros:
               wasCompleted && t.completedPomodoros === 0 && t.estPomodoros > 0
                 ? t.estPomodoros
@@ -2521,7 +2420,7 @@ useEffect(() => {
         tasks: [
           {
             ...target,
-            projectName: proj ? proj.name : 'Tasks',
+            projectName: proj ? proj.name : 'Productive',
             projectColor: proj ? proj.color : '#3b82f6',
             recordedMins: taskMins,
             deletedAt: todayStr,
@@ -2538,10 +2437,15 @@ useEffect(() => {
   };
 
   const handleLaunchFocusForTask = (task) => {
+    if (timerStatusRef.current !== 'idle' && clockRef.current.attribution?.taskId !== task.id) {
+      showToast('Stop the current focus session before switching tasks');
+      setActiveView('focus');
+      return;
+    }
     setSelectedTaskId(task.id);
     setActiveView('focus');
     soundEngine.init();
-    setTimerStatus('running');
+    setTimerStatus('running', task);
   };
 
   const handleAddProject = (e) => {
@@ -2553,6 +2457,7 @@ useEffect(() => {
       name: trimmed,
       color: newProjectColor,
       parentId: newProjectParentId || null,
+      createdTimestamp: new Date().toISOString(),
       completed: false,
       startDate: newProjectStartDate || '',
       startTime: newProjectStartTime || '',
@@ -2583,7 +2488,7 @@ useEffect(() => {
           : newTaskDue === 'today'
           ? todayStr
           : newTaskDue === 'week'
-          ? weekEndStr
+          ? (newTaskCustomDate && newTaskCustomDate >= todayStr && currentWeekDays.some(day => day.dateStr === newTaskCustomDate) ? newTaskCustomDate : currentWeekDays[6].dateStr)
           : '';
         const hasReminder = newTaskReminderType !== 'none' && Boolean(newTaskReminderTime);
         const autoTask = {
@@ -2594,6 +2499,7 @@ useEffect(() => {
           completedPomodoros: 0,
           completed: false,
           createdAt: todayStr,
+          createdTimestamp: new Date().toISOString(),
           notes: [],
           dueDate,
           completedDate: null,
@@ -2751,7 +2657,8 @@ useEffect(() => {
           ? {
               ...t,
               completed: nextState,
-              completedDate: nextState ? t.completedDate || todayStr : null,
+              completedDate: nextState ? t.completedDate || getDateStr(0) : null,
+              completedTimestamp: nextState ? (t.completed ? t.completedTimestamp || null : new Date().toISOString()) : null,
             }
           : t
       )
@@ -2827,22 +2734,8 @@ useEffect(() => {
     showToast(`Created folder "${trimmed}"`);
   };
 
-  const buildBackupPayload = () => ({
-    format: 'focus-to-do-backup',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    data: {
-      projects,
-      tasks,
-      sessions,
-      deletedHistory,
-      settings,
-      tags,
-      folders,
-      tabGoals,
-      dateGoals,
-    },
-  });
+  const buildBackupPayload = () => backupEnvelope(syncSnapshot);
+  const restoreRecoveryKey = userStorageKey('ftd_before_restore_v3');
 
   const downloadBackup = (payload, filename) => {
     try {
@@ -2886,44 +2779,7 @@ useEffect(() => {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || ''));
-        // Also accept the older export format produced by earlier versions of this app.
-        const imported = parsed?.data || parsed;
-        const isObject = (value) =>
-          Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
-        const hasValidCoreArrays =
-          isObject(imported) &&
-          (Array.isArray(imported.projects) ||
-            Array.isArray(imported.tasks) ||
-            Array.isArray(imported.sessions) ||
-            isObject(imported.deletedHistory));
-
-        if (!hasValidCoreArrays) {
-          throw new Error('Invalid backup');
-        }
-
-        const restored = {
-          projects: Array.isArray(imported.projects) ? imported.projects : [],
-          tasks: Array.isArray(imported.tasks) ? imported.tasks : [],
-          sessions: Array.isArray(imported.sessions) ? imported.sessions : [],
-          deletedHistory: isObject(imported.deletedHistory)
-            ? {
-                projects: Array.isArray(imported.deletedHistory.projects)
-                  ? imported.deletedHistory.projects
-                  : [],
-                tasks: Array.isArray(imported.deletedHistory.tasks)
-                  ? imported.deletedHistory.tasks
-                  : [],
-              }
-            : { projects: [], tasks: [] },
-          settings: isObject(imported.settings)
-            ? { ...DEFAULT_SETTINGS, ...imported.settings }
-            : DEFAULT_SETTINGS,
-          tags: Array.isArray(imported.tags) ? imported.tags : [],
-          folders: Array.isArray(imported.folders) ? imported.folders : [],
-          tabGoals: isObject(imported.tabGoals) ? imported.tabGoals : {},
-          dateGoals: isObject(imported.dateGoals) ? imported.dateGoals : {},
-        };
+        const restored = parseBackup(parsed, DEFAULT_SETTINGS);
 
         const summary = `${restored.projects.length} projects, ${restored.tasks.length} tasks, and ${restored.sessions.length} focus sessions`;
         setPendingBackupRestore({
@@ -2932,7 +2788,7 @@ useEffect(() => {
           fileName: file.name,
         });
       } catch (error) {
-        showToast('This is not a valid Focus To-Do backup file.');
+        showToast('This is not a valid FOCUS PRO backup file.');
       }
     };
     reader.readAsText(file);
@@ -2942,12 +2798,17 @@ useEffect(() => {
     if (!pendingBackupRestore) return;
     const { restored, summary } = pendingBackupRestore;
     try {
-      downloadBackup(
-        JSON.stringify(buildBackupPayload(), null, 2),
-        `focus-todo-before-restore-${todayStr}.json`
-      );
-    } catch (e) {}
+      saveRecovery(localStorage, restoreRecoveryKey, syncSnapshot);
+    } catch {
+      showToast('Restore blocked: could not save a local recovery copy. Free storage and try again.');
+      return;
+    }
+    downloadBackup(
+      JSON.stringify(buildBackupPayload(), null, 2),
+      `focus-todo-before-restore-${todayStr}.json`
+    );
 
+    setTimerStatus('idle');
     setProjects(restored.projects);
     setTasks(restored.tasks);
     setSessions(restored.sessions);
@@ -2964,6 +2825,13 @@ useEffect(() => {
   };
 
   const handleResetDemoData = () => {
+    try { saveRecovery(localStorage, restoreRecoveryKey, syncSnapshot); }
+    catch { showToast('Reset blocked: could not save a recovery copy.'); return; }
+    setTimerStatus('idle');
+    secondsLeftRef.current = DEFAULT_SETTINGS.pomodoroLength * 60;
+    stopwatchRef.current = 0;
+    setSecondsLeft(secondsLeftRef.current);
+    setElapsedStopwatchSecs(0);
     setProjects(INITIAL_PROJECTS);
     setTasks(createInitialTasks());
     setSessions(createInitialSessions());
@@ -2980,7 +2848,8 @@ useEffect(() => {
       localStorage.removeItem(userStorageKey('ftd_tasks_v2'));
       localStorage.removeItem(userStorageKey('ftd_sessions_v2'));
       localStorage.removeItem(userStorageKey('ftd_settings_v2'));
-    
+      localStorage.removeItem(userStorageKey('ftd_deleted_history_v2'));
+
       localStorage.removeItem(userStorageKey('ftd_tags_v2'));
       localStorage.removeItem(userStorageKey('ftd_folders_v2'));
       localStorage.removeItem(userStorageKey('ftd_tab_goals_v2'));
@@ -2989,7 +2858,12 @@ useEffect(() => {
     showToast('All user data reset to a clean slate');
   };
 
-  const isAmoled = settings.darkMode === 'AMOLED Black';
+  const interfaceAppearance = useInterfaceAppearance(settings);
+  useEffect(() => {
+    document.documentElement.style.setProperty('--root-ap-scale', String(interfaceAppearance.config.size / 16));
+    return () => document.documentElement.style.removeProperty('--root-ap-scale');
+  }, [interfaceAppearance.config.size]);
+  const isAmoled = interfaceAppearance.config.preset === 'amoled' && interfaceAppearance.mode === 'dark';
 
   // ============================================================================
   // 9. RENDER: FULLSCREEN FOCUS TIMER VIEW
@@ -2997,9 +2871,7 @@ useEffect(() => {
   const renderFocusView = () => {
     const displaySecs = timerMode === 'countdown' ? secondsLeft : elapsedStopwatchSecs;
     const totalSecs =
-      timerStatus === 'break'
-        ? settings.shortBreakLength * 60
-        : Math.max(60, settings.pomodoroLength * 60);
+      timerStatus === 'idle' ? Math.max(60, settings.pomodoroLength * 60) : Math.max(60, clockRef.current.duration);
     const progressFraction =
       timerMode === 'countdown'
         ? Math.min(1, Math.max(0, 1 - displaySecs / totalSecs))
@@ -3037,15 +2909,16 @@ useEffect(() => {
       <div
         onTouchStart={handleAppSwipeStart}
         onTouchEnd={handleAppSwipeEnd}
-        className="fixed inset-0 z-50 flex flex-col lg:flex-row text-white overflow-hidden select-none"
+        data-focus-view="true"
+        className="fixed inset-0 z-50 flex flex-col md:flex-row flex-nowrap text-white overflow-hidden select-none"
         style={{
           background: wallpaperStyles[settings.focusWallpaper] || wallpaperStyles.forest,
         }}
       >
         {/* Left / Center Timer Stage */}
-        <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 relative">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
+        <div className="ftd-focus-stage flex-1 flex flex-col justify-between p-4 sm:p-6 min-w-0 min-h-0 overflow-y-auto">
+          <div className="flex items-center justify-between w-full shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveView('workspace')}
@@ -3054,22 +2927,19 @@ useEffect(() => {
               >
                 <ChevronDown className="w-5 h-5" />
               </button>
-              <button
-                type="button"
-                onClick={toggleBrowserFullscreen}
-                title="Toggle Fullscreen Flip Clock"
-                className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition"
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-4 h-4" />
-                ) : (
-                  <Maximize2 className="w-4 h-4" />
-                )}
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsRightPanelOpen(!isRightPanelOpen)}
+              title={isRightPanelOpen ? 'Hide right panel' : 'Show right panel'}
+              aria-expanded={isRightPanelOpen}
+              className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition shrink-0"
+            >
+              <RightPanelToggleSVG isOpen={isRightPanelOpen} />
+            </button>
           </div>
 
-          <div className="flex flex-col items-center justify-center my-auto py-2">
+          <div className="flex flex-col items-center justify-center my-auto py-2 w-full shrink-0">
             {/* Active Task Selector Pill */}
             <div className="w-full max-w-md mb-6 px-4 py-2.5 rounded-xl bg-[#1c1c1e]/85 backdrop-blur-md border border-white/10 flex items-center justify-between shadow-xl">
               <div className="flex items-center gap-3 min-w-0">
@@ -3115,7 +2985,7 @@ useEffect(() => {
               {currentActiveTask && (
                 <button
                   type="button"
-                  onClick={() => setSelectedTaskId('')}
+                  onClick={() => timerStatusRef.current === 'idle' ? setSelectedTaskId('') : showToast('Stop the current focus session before clearing its task')}
                   className="p-1 text-gray-400 hover:text-white transition"
                   title="Clear task selection"
                 >
@@ -3136,7 +3006,7 @@ useEffect(() => {
                   : 'cursor-default'
               }`}
             >
-              <svg className="w-72 h-72 sm:w-[370px] sm:h-[370px]" viewBox="0 0 360 360">
+              <svg className="ftd-focus-dial w-72 h-72 sm:w-[370px] sm:h-[370px]" viewBox="0 0 360 360">
                 <defs>
                   <linearGradient id="topNeedleGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#ef5350" stopOpacity="1" />
@@ -3336,7 +3206,7 @@ useEffect(() => {
           </div>
 
           {/* Bottom 3 Action Icons: Fullscreen, Timer Mode, White Noise */}
-          <div className="flex items-center justify-center gap-10 pb-1">
+          <div className="ftd-focus-tools flex items-center justify-center gap-10 pb-1 shrink-0">
             <button
               type="button"
               onClick={toggleBrowserFullscreen}
@@ -3395,108 +3265,31 @@ useEffect(() => {
             </div>
           </div>
 
-          {/* PURE-BLACK FLIP-CLOCK FULLSCREEN OVERLAY WITH BLUE PROGRESS TIMER BAR */}
-          {isFlipClockFullscreen && (() => {
-            const flipMins = String(Math.floor(displaySecs / 60)).padStart(2, '0');
-            const flipSecs = String(displaySecs % 60).padStart(2, '0');
-            const barFillPct = Math.min(100, Math.max(0, Math.round(progressFraction * 100)));
-            const elapsedMinsDisplay = Math.floor((totalSecs - displaySecs) / 60);
-
-            return (
-              <div className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-4 sm:p-8 select-none">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsFlipClockFullscreen(false);
-                    if (document.fullscreenElement) {
-                      document.exitFullscreen?.().catch(() => {});
-                    }
-                    setIsFullscreen(false);
-                  }}
-                  title="Exit Flip Clock Fullscreen"
-                  className="absolute top-5 right-5 w-6 h-6 rounded-full bg-white text-black hover:bg-gray-200 flex items-center justify-center shadow-lg transition"
-                >
-                  <X className="w-3.5 h-3.5 stroke-[3]" />
-                </button>
-
-                {/* Blue Real-Time Progress Timer Bar */}
-                <div className="w-full max-w-[330px] sm:max-w-[540px] mb-5">
-                  <div className="flex items-center justify-between text-[11px] text-gray-400 mb-1.5 px-0.5">
-                    <span className="truncate font-medium text-gray-300">
-                      {currentActiveTask ? currentActiveTask.title : 'Focus Session'}
-                    </span>
-                  </div>
-                  <div className="relative w-full h-7 rounded-lg bg-[#161618] border border-[#2a2a2f] p-1 overflow-hidden">
-                    <div
-                      className="h-full rounded-md bg-[#3b82f6] transition-all duration-500 ease-out"
-                      style={{
-                        width: `${barFillPct === 0 ? 0 : Math.max(3, barFillPct)}%`,
-                        boxShadow: barFillPct > 0 ? '0 0 14px rgba(59, 130, 246, 0.5)' : 'none',
-                      }}
-                    />
-                    <div className="absolute inset-0 px-3 flex items-center justify-between text-xs pointer-events-none">
-                      <span className="font-semibold text-white drop-shadow">
-                        {timerMode === 'countdown'
-                          ? `${elapsedMinsDisplay}m elapsed (${barFillPct}%)`
-                          : `${Math.floor(elapsedStopwatchSecs / 60)}m`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Split Flip-Clock Cards (MM | SS) */}
-                <div className="flex items-center justify-center gap-3 sm:gap-5">
-                  <div className="relative w-36 h-44 sm:w-64 sm:h-72 rounded-2xl bg-[#1c1c1c] flex items-center justify-center overflow-hidden shadow-2xl">
-                    <span className="text-7xl sm:text-[148px] font-bold tracking-tighter text-[#c4c4c4] tabular-nums leading-none">
-                      {flipMins}
-                    </span>
-                    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[3px] bg-black" />
-                  </div>
-
-                  <div className="relative w-36 h-44 sm:w-64 sm:h-72 rounded-2xl bg-[#1c1c1c] flex items-center justify-center overflow-hidden shadow-2xl">
-                    <span className="text-7xl sm:text-[148px] font-bold tracking-tighter text-[#c4c4c4] tabular-nums leading-none">
-                      {flipSecs}
-                    </span>
-                    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[3px] bg-black" />
-                  </div>
-                </div>
-
-                {/* Bottom Circular Controls */}
-                <div className="mt-7 flex items-center justify-center gap-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (timerStatus === 'running' || timerStatus === 'break') {
-                        setTimerStatus('paused');
-                      } else {
-                        soundEngine.init();
-                        setTimerStatus('running');
-                      }
-                    }}
-                    title={timerStatus === 'running' ? 'Pause' : 'Start / Resume'}
-                    className="w-8 h-8 rounded-full bg-[#e5e5e5] hover:bg-white text-[#4b5563] flex items-center justify-center shadow-lg transition transform active:scale-95"
-                  >
-                    {timerStatus === 'running' || timerStatus === 'break' ? (
-                      <Pause className="w-3.5 h-3.5 fill-current" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                    )}
-                  </button>
-
-                  {timerStatus !== 'idle' && (
-                    <button
-                      type="button"
-                      onClick={() => setIsStopConfirmOpen(true)}
-                      title="Stop Pomodoro"
-                      className="w-8 h-8 rounded-full bg-[#e5e5e5] hover:bg-white text-[#4b5563] flex items-center justify-center shadow-lg transition transform active:scale-95"
-                    >
-                      <X className="w-3.5 h-3.5 stroke-[2.8]" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
+          {/* Interstellar fullscreen view: presentation only; existing timer remains authoritative. */}
+          {isFlipClockFullscreen && (
+            <InterstellarFocus
+              title={currentActiveTask ? currentActiveTask.title : 'Focus Session'}
+              elapsed={timerMode === 'stopwatch' ? elapsedStopwatchSecs : timerStatus === 'idle' ? 0 : Math.max(0, totalSecs - displaySecs)}
+              total={totalSecs}
+              running={timerStatus === 'running' || timerStatus === 'break'}
+              idle={timerStatus === 'idle'}
+              stopwatch={timerMode === 'stopwatch'}
+              onToggle={() => {
+                if (timerStatus === 'running' || timerStatus === 'break') {
+                  setTimerStatus('paused');
+                } else {
+                  soundEngine.init();
+                  setTimerStatus('running');
+                }
+              }}
+              onStop={() => setIsStopConfirmOpen(true)}
+              onExit={() => {
+                setIsFlipClockFullscreen(false);
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                setIsFullscreen(false);
+              }}
+            />
+          )}
 
           {/* Stop Confirmation Dialog */}
           {isStopConfirmOpen && (
@@ -3609,128 +3402,131 @@ useEffect(() => {
         </div>
 
         {/* Right Focus Sidebar Drawer */}
-        <div className="w-full lg:w-80 bg-[#141416]/90 backdrop-blur-xl border-t lg:border-t-0 lg:border-l border-white/10 p-4 flex flex-col gap-4 max-h-[42vh] lg:max-h-none overflow-y-auto">
-          <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
-            <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-2">
-              <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-              <span>Focus Time of Today</span>
-            </div>
-            <div className="flex items-baseline gap-1 text-[#ef5350]">
-              <span className="text-3xl font-light">{todayFocusFormatted.h}</span>
-              <span className="text-xs text-gray-400">h</span>
-              <span className="text-3xl font-light ml-1">{todayFocusFormatted.m}</span>
-              <span className="text-xs text-gray-400">m</span>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4 flex-1 flex flex-col min-h-[200px]">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2 text-xs text-gray-300 font-medium">
-                <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-                <span>Today</span>
+        <div className={`ftd-focus-drawer w-full md:w-80 shrink-0 min-h-0 bg-[#141416]/90 backdrop-blur-xl border-t md:border-t-0 md:border-l border-white/10 p-4 flex-col gap-4 max-h-[42vh] md:max-h-none overflow-y-auto ${isRightPanelOpen ? 'flex' : 'hidden'}`}>
+          {isRightPanelOpen && (
+            <>
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
+                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-2">
+                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                  <span>Focus Time of Today</span>
+                </div>
+                <div className="flex items-baseline gap-1 text-[#ef5350]">
+                  <span className="text-3xl font-light">{todayFocusFormatted.h}</span>
+                  <span className="text-xs text-gray-400">h</span>
+                  <span className="text-3xl font-light ml-1">{todayFocusFormatted.m}</span>
+                  <span className="text-xs text-gray-400">m</span>
+                </div>
               </div>
-              <span className="text-[11px] text-gray-500">{focusSidebarTasks.length} tasks</span>
-            </div>
 
-            <div className="space-y-2 overflow-y-auto pr-1 flex-1">
-              {focusSidebarTasks.map((t) => {
-                const isSelected = t.id === selectedTaskId;
-                return (
-                  <div
-                    key={t.id}
-                    onClick={() => setSelectedTaskId(t.id)}
-                    className={`p-2.5 rounded-lg border transition cursor-pointer flex items-center justify-between ${
-                      isSelected
-                        ? 'bg-[#2a2a30] border-[#ef5350]/50'
-                        : 'bg-[#252529]/70 border-white/5 hover:bg-[#2a2a2f]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleTaskComplete(t.id);
-                        }}
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
-                          t.completed
-                            ? 'bg-emerald-500 text-black'
-                            : 'border border-gray-500 hover:border-[#ef5350]'
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4 flex-1 flex flex-col min-h-[200px]">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2 text-xs text-gray-300 font-medium">
+                    <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                    <span>Today</span>
+                  </div>
+                  <span className="text-[11px] text-gray-500">{focusSidebarTasks.length} tasks</span>
+                </div>
+
+                <div className="space-y-2 overflow-y-auto pr-1 flex-1">
+                  {focusSidebarTasks.map((t) => {
+                    const isSelected = t.id === selectedTaskId;
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => timerStatusRef.current === 'idle' ? setSelectedTaskId(t.id) : showToast('Stop the current focus session before switching tasks')}
+                        className={`p-2.5 rounded-lg border transition cursor-pointer flex items-center justify-between ${
+                          isSelected
+                            ? 'bg-[#2a2a30] border-[#ef5350]/50'
+                            : 'bg-[#252529]/70 border-white/5 hover:bg-[#2a2a2f]'
                         }`}
                       >
-                        {t.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </button>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleTaskComplete(t.id);
+                            }}
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
+                              t.completed
+                                ? 'bg-emerald-500 text-black'
+                                : 'border border-gray-500 hover:border-[#ef5350]'
+                            }`}
+                          >
+                            {t.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedTaskId(t.id);
-                          setTimerStatus('running');
-                        }}
-                        className="w-4 h-4 rounded-full bg-[#ef5350]/20 text-[#ef5350] flex items-center justify-center shrink-0"
-                      >
-                        <Play className="w-2 h-2 fill-current ml-0.5" />
-                      </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleLaunchFocusForTask(t);
+                            }}
+                            className="w-4 h-4 rounded-full bg-[#ef5350]/20 text-[#ef5350] flex items-center justify-center shrink-0"
+                          >
+                            <Play className="w-2 h-2 fill-current ml-0.5" />
+                          </button>
 
-                      <div className="truncate">
-                        <div
-                          className={`text-xs truncate ${
-                            t.completed ? 'line-through text-gray-500' : 'text-gray-200'
-                          }`}
-                        >
-                          {t.title}
-                        </div>
-                        <div className="flex items-center gap-1 mt-0.5">
-                          {Array.from({
-                            length: Math.max(1, Math.min(5, t.estPomodoros)),
-                          }).map((_, idx) => (
-                            <TomatoIcon
-                              key={idx}
-                              filled={idx < t.completedPomodoros}
-                              size={9}
-                            />
-                          ))}
+                          <div className="truncate">
+                            <div
+                              className={`text-xs truncate ${
+                                t.completed ? 'line-through text-gray-500' : 'text-gray-200'
+                              }`}
+                            >
+                              {t.title}
+                            </div>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              {Array.from({
+                                length: Math.max(1, Math.min(5, t.estPomodoros)),
+                              }).map((_, idx) => (
+                                <TomatoIcon
+                                  key={idx}
+                                  filled={idx < t.completedPomodoros}
+                                  size={9}
+                                />
+                              ))}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-          <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
-            <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-3">
-              <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-              <span>Today&apos;s Focus Time Records</span>
-            </div>
-            <div className="relative h-2.5 rounded-full bg-[#2c2c30] overflow-hidden">
-              {reportStats.todaySessions.map((s) => {
-                const leftPct = Math.min(95, Math.max(0, (s.startHour / 24) * 100));
-                const widthPct = Math.max(2.5, ((s.durationMins / 60) / 24) * 100);
-                const proj = projects.find((p) => p.id === s.projectId);
-                return (
-                  <div
-                    key={s.id}
-                    title={`${s.taskTitle} (${s.durationMins}m)`}
-                    className="absolute top-0 bottom-0 rounded-xs"
-                    style={{
-                      left: `${leftPct}%`,
-                      width: `${widthPct}%`,
-                      backgroundColor: proj ? proj.color : '#3b82f6',
-                    }}
-                  />
-                );
-              })}
-            </div>
-            <div className="flex justify-between text-[10px] text-gray-500 mt-1.5">
-              <span>06:00</span>
-              <span>12:00</span>
-              <span>16:00</span>
-              <span>22:00</span>
-            </div>
-          </div>
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
+                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-3">
+                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                  <span>Today&apos;s Focus Time Records</span>
+                </div>
+                <div className="relative h-2.5 rounded-full bg-[#2c2c30] overflow-hidden">
+                  {reportStats.todaySessions.map((s) => {
+                    const leftPct = Math.min(95, Math.max(0, (s.startHour / 24) * 100));
+                    const widthPct = Math.max(2.5, ((s.durationMins / 60) / 24) * 100);
+                    const proj = projects.find((p) => p.id === s.projectId);
+                    return (
+                      <div
+                        key={s.id}
+                        title={`${s.taskTitle} (${s.durationMins}m)`}
+                        className="absolute top-0 bottom-0 rounded-xs"
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${widthPct}%`,
+                          backgroundColor: proj ? proj.color : '#3b82f6',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="flex justify-between text-[10px] text-gray-500 mt-1.5">
+                  <span>06:00</span>
+                  <span>12:00</span>
+                  <span>16:00</span>
+                  <span>22:00</span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -3741,6 +3537,7 @@ useEffect(() => {
   // ============================================================================
   const renderReportsView = () => {
     const totalFmt = formatHoursMins(reportStats.totalFocusMins);
+    const productiveFmt = formatHoursMins(reportStats.productiveMins);
     const weekFmt = formatHoursMins(reportStats.weekFocusMins);
     const todayFmt = formatHoursMins(reportStats.todayFocusMins);
 
@@ -3868,7 +3665,8 @@ useEffect(() => {
           const totalMins = matchedSessions.reduce((acc, s) => acc + s.durationMins, 0);
           const byProjMap = {};
           matchedSessions.forEach((s) => {
-            byProjMap[s.projectId] = (byProjMap[s.projectId] || 0) + s.durationMins;
+            const id = sessionCategory(s);
+          byProjMap[id] = (byProjMap[id] || 0) + Number(s.durationMins);
           });
           const byProject = Object.entries(byProjMap).map(([projectId, mins]) => {
             const proj =
@@ -3877,8 +3675,8 @@ useEffect(() => {
             return {
               projectId,
               mins,
-              color: proj ? proj.color : '#3b82f6',
-              name: proj ? proj.name : 'Tasks',
+              color: projectId === 'free-focus' ? '#94a3b8' : proj?.color || '#3b82f6',
+              name: categoryName(projectId) || proj?.name || 'Unknown project',
             };
           });
           return { ...b, totalValue: totalMins, byProject };
@@ -3903,7 +3701,7 @@ useEffect(() => {
               projectId,
               count,
               color: proj ? proj.color : '#eab308',
-              name: proj ? proj.name : 'Tasks',
+              name: categoryName(projectId) || proj?.name || 'Unknown project',
             };
           });
           return { ...b, totalValue: totalTasks, byProject };
@@ -4020,13 +3818,13 @@ useEffect(() => {
     const focusCardBreakdown = (() => {
       const map = {};
       focusCardSessions.forEach((s) => {
-        const key = showFocusCardTasks ? s.taskTitle : s.projectId;
+        const key = showFocusCardTasks ? s.taskId || 'free-focus' : sessionCategory(s);
         if (!map[key]) {
           const proj =
             projects.find((p) => p.id === s.projectId) ||
             (deletedHistory.projects || []).find((p) => p.id === s.projectId);
           map[key] = {
-            title: showFocusCardTasks ? s.taskTitle : proj?.name || s.projectName || 'Tasks',
+            title: showFocusCardTasks ? s.taskTitle : categoryName(sessionCategory(s)) || proj?.name || s.projectName || 'Unknown project',
             mins: 0,
             color: proj ? proj.color : s.projectColor || '#3b82f6',
           };
@@ -4137,6 +3935,7 @@ useEffect(() => {
       <div
         onTouchStart={handleAppSwipeStart}
         onTouchEnd={handleAppSwipeEnd}
+        data-reports-page="true"
         className="fixed inset-0 z-50 bg-[#121214] text-gray-100 flex flex-col overflow-hidden"
       >
         {/* Top Header Bar */}
@@ -4158,7 +3957,7 @@ useEffect(() => {
         {/* Main Scrollable Analytics Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 max-w-7xl w-full mx-auto">
           {/* Row 1: 6 Summary KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          <div className="ftd-report-kpis grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
             {[
               {
                 label: 'Total Focus Time',
@@ -4197,11 +3996,14 @@ useEffect(() => {
                 ),
               },
               {
-                label: 'Total Completed Tasks',
+                label: 'Productive Time',
                 color: '#3b82f6',
                 content: (
-                  <div className="text-2xl sm:text-3xl font-light text-[#3b82f6]">
-                    {reportStats.totalCompletedTasks}
+                  <div data-productive-time className="flex items-baseline gap-0.5 text-[#3b82f6]" title="Saved focus time on tasks without a project; included in Total Focus Time">
+                    <span className="text-2xl sm:text-3xl font-light">{productiveFmt.h}</span>
+                    <span className="text-xs">h</span>
+                    <span className="text-2xl sm:text-3xl font-light ml-1">{productiveFmt.m}</span>
+                    <span className="text-xs">m</span>
                   </div>
                 ),
               },
@@ -4275,6 +4077,8 @@ useEffect(() => {
                 </div>
               </div>
 
+              <div className="ftd-timeline-scroll" role="region" aria-label="Pomodoro timeline" tabIndex={0}>
+                <div className="ftd-timeline-content">
               <div className="flex items-center text-[11px] text-gray-400 pl-20 pr-2 mb-1.5">
                 {['0:00', '2:00', '4:00', '6:00', '8:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'].map(
                   (hr) => (
@@ -4329,6 +4133,8 @@ useEffect(() => {
                     </div>
                   );
                 })}
+              </div>
+                </div>
               </div>
             </div>
 
@@ -5378,7 +5184,7 @@ useEffect(() => {
       { key: 'all', label: 'All', icon: LayoutGrid, color: '#f97316' },
       { key: 'someday', label: 'Someday', icon: CalendarClock, color: '#8b5cf6' },
       { key: 'completed', label: 'Completed', icon: CheckCircle2, color: '#6b7280' },
-      { key: 'tasks', label: 'Tasks', icon: Inbox, color: '#3b82f6' },
+      { key: 'tasks', label: 'Productive Task', icon: Inbox, color: '#3b82f6' },
     ];
 
     const smartVisibility = settings.smartListVisibility || DEFAULT_SETTINGS.smartListVisibility;
@@ -5386,6 +5192,7 @@ useEffect(() => {
     return (
       <div
         onClick={() => setOpenAlarmDropdown(null)}
+        data-settings-page="true"
         className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       >
         <div
@@ -5404,8 +5211,8 @@ useEffect(() => {
             </button>
           </div>
 
-          <div className="flex flex-1 overflow-hidden">
-            <div className="w-44 sm:w-56 bg-[#161619] border-r border-[#242429] p-3 space-y-1 shrink-0 overflow-y-auto">
+          <div className="ftd-settings-layout flex flex-1 overflow-hidden">
+            <div className="ftd-settings-tabs w-44 sm:w-56 bg-[#161619] border-r border-[#242429] p-3 space-y-1 shrink-0 overflow-y-auto">
               {[
                 { id: 'account', label: 'Account', icon: User, iconColor: 'text-gray-300' },
                 { id: 'premium', label: 'Premium', icon: Crown, iconColor: 'text-amber-400' },
@@ -5435,7 +5242,7 @@ useEffect(() => {
               })}
             </div>
 
-            <div className="flex-1 p-6 sm:p-8 overflow-y-auto text-sm">
+            <div className="ftd-settings-content flex-1 min-w-0 p-6 sm:p-8 overflow-y-auto text-sm">
               {settingsTab === 'account' && (
                 <div className="max-w-lg space-y-6">
                   <div className="flex items-center">
@@ -5494,11 +5301,12 @@ useEffect(() => {
                   <div className="flex items-center">
                     <span className="w-40 text-gray-200 text-xs sm:text-sm">Account</span>
                     <div className="flex flex-wrap items-center gap-3">
-                      <span className="text-gray-200 text-xs sm:text-sm">{settings.email}</span>
+                      <span className="text-gray-200 text-xs sm:text-sm">{user?.email || (user?.isLocal ? 'Offline account' : settings.email)}</span>
                       <button
                         type="button"
                         onClick={() => {
-                          setTempEmail(settings.email);
+                          if(user?.isLocal){showToast('Sign in to a cloud account to change its email.');return;}
+                          setTempEmail(user?.email || settings.email);
                           setAccountModal('email');
                         }}
                         className="px-3.5 py-1.5 rounded-lg bg-[#222226] hover:bg-[#2c2c32] border border-[#34343b] text-xs text-gray-200 transition"
@@ -5513,7 +5321,8 @@ useEffect(() => {
                     <button
                       type="button"
                       onClick={() => {
-                        setTempPassword('');
+                        if(user?.isLocal){showToast('Sign in to a cloud account to change its password.');return;}
+                        setTempPassword('');setTempPasswordConfirm('');
                         setAccountModal('password');
                       }}
                       className="px-4 py-1.5 rounded-lg bg-[#222226] hover:bg-[#2c2c32] border border-[#34343b] text-xs text-gray-200 transition"
@@ -5534,7 +5343,7 @@ useEffect(() => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setAccountModal('deleteData')}
+                        onClick={() => showToast('Account deletion is not available in this build. Delete Data only resets planner records.')}
                         className="px-4 py-1.5 rounded-lg bg-[#222226] hover:bg-[#ef5350]/15 border border-[#ef5350]/70 text-xs text-[#ef5350] transition"
                       >
                         Delete Account
@@ -5567,8 +5376,65 @@ useEffect(() => {
                     </button>
                   </div>
                   <p className="pt-2 text-[11px] text-gray-500">
-                    Restore replaces this browser&apos;s data. A safety backup downloads before restoring.
+                    Restore replaces planner data. A verified local recovery copy is saved first; signed-in changes may sync to the cloud. Notification history is device-local.
                   </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                      try {
+                        const raw = localStorage.getItem(restoreRecoveryKey);
+                        if (!raw) { showToast('No recovery copy available'); return; }
+                        const restored = parseBackup(JSON.parse(raw), DEFAULT_SETTINGS);
+                        setPendingBackupRestore({restored, summary: `${restored.projects.length} projects, ${restored.tasks.length} tasks, and ${restored.sessions.length} focus sessions`, fileName:'Local pre-restore recovery'});
+                      } catch { showToast('Recovery copy cannot be read'); }
+                    }}>Recover previous planner data</button>
+                  </div>
+                  <div className="rounded-xl border border-[#34343b] p-3 space-y-2" data-reminder-permission={reminderPermission}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-sm">Reminder notifications</strong>
+                      <span className="text-xs text-gray-300">{reminderPermission ? 'System notifications enabled' : 'In-app reminders only / system permission unavailable'}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={async () => {
+                        soundEngine.init();
+                        const granted = await requestNotificationPermission();
+                        setReminderPermission(Boolean(granted));
+                        showToast(granted ? 'System notifications enabled' : 'System notification permission unavailable');
+                      }}>Enable notifications</button>
+                      <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={async () => {
+                        soundEngine.playAlarm(settings.focusAlarm || 'Alien Fanfare');
+                        addNotification('Reminder test','Test alarm and notification requested.','reminder');
+                        await testNativeNotification();
+                        showToast('Test alarm requested');
+                      }}>Test reminder</button>
+                    </div>
+                    <p className="text-xs text-gray-400">Web and Windows reminders require the app to remain open. Delayed reminders within the last hour are checked on resume. Sound depends on device settings and audio permission.</p>
+                  </div>
+                  <div className="rounded-xl border border-[#34343b] p-3 space-y-3" data-cloud-sync-status={cloudSync.status}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-sm">Cloud synchronization</strong>
+                      <span className="text-xs text-gray-300">{{local:'Local only',pending:'Checking cloud',synced:'Synced',offline:'Cloud unavailable / local data retained',changed:'Cloud changed — retry required',conflict:'Conflict — automatic writes paused'}[cloudSync.status]}</span>
+                    </div>
+                    {!user?.isLocal && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={cloudSync.retry}>Retry sync</button>}
+                    {cloudSync.status==='conflict' && <div className="space-y-2">
+                      <p className="text-xs text-amber-400">Local and cloud copies differ. Export both before choosing. No automatic overwrite will occur.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => downloadBackup(JSON.stringify(backupEnvelope(cloudSync.conflict.remote),null,2), 'focus-cloud-conflict.json')}>Export cloud copy</button>}
+                        <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                          if (window.confirm('Keep this device’s planner data and replace the reviewed cloud copy? A local recovery copy of the cloud data will be saved first.')) cloudSync.resolve('local');
+                        }}>Keep local copy</button>
+                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                          if (window.confirm('Use the reviewed cloud copy instead of current device planner data? A local recovery copy will be saved first.')) cloudSync.resolve('cloud');
+                        }}>Use cloud copy</button>}
+                      </div>
+                    </div>}
+                    <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                      try {
+                        const copies = ['local','cloud'].map(side => ({side,raw:localStorage.getItem('ftd_conflict_'+side+'_recovery_v3_'+user?.id)})).filter(x=>x.raw);
+                        if(!copies.length) {showToast('No saved conflict recovery copies');return;}
+                        copies.forEach(x=>downloadBackup(x.raw,'focus-conflict-'+x.side+'-recovery.json'));
+                      } catch {showToast('Could not read conflict recovery copies');}
+                    }}>Export saved conflict recovery</button>
+                  </div>
                 </div>
               )}
 
@@ -6123,22 +5989,10 @@ useEffect(() => {
               )}
 
               {settingsTab === 'appearance' && (
-                <div className="max-w-xl space-y-6">
-                  <div className="flex items-center justify-between max-w-md">
-                    <span className="text-gray-200 text-xs sm:text-sm">Dark Mode</span>
-                    <select
-                      value={settings.darkMode || 'Automatic'}
-                      onChange={(e) => setSettings({ ...settings, darkMode: e.target.value })}
-                      className="px-3.5 py-2 rounded-lg bg-[#222226] border border-[#34343b] text-white text-xs sm:text-sm w-48 focus:outline-none"
-                    >
-                      <option value="Automatic">Automatic</option>
-                      <option value="Dark">Dark</option>
-                      <option value="AMOLED Black">AMOLED Black</option>
-                    </select>
-                  </div>
-
+                <div className="max-w-3xl space-y-6">
+                  <AppearanceSettings appearance={interfaceAppearance} setSettings={setSettings} />
                   <div className="border-t border-[#26262a] pt-5 space-y-4">
-                    <h4 className="text-xs sm:text-sm font-semibold text-white">Theme</h4>
+                    <h4 className="text-xs sm:text-sm font-semibold text-white">Focus session wallpaper</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {[
                         {
@@ -6193,7 +6047,7 @@ useEffect(() => {
                 <div className="max-w-md flex flex-col items-center text-center py-8 space-y-4">
                   <FocusLogoSVG size={64} />
                   <div>
-                    <h3 className="text-lg font-semibold text-white">Focus To-Do</h3>
+                    <h3 className="text-lg font-semibold text-white">FOCUS PRO</h3>
                     <p className="text-xs text-gray-400 mt-1">
                       Personal Study &amp; Pomodoro Timer Edition &bull; v3.2
                     </p>
@@ -6233,7 +6087,7 @@ useEffect(() => {
                     Found {pendingBackupRestore.summary}
                   </p>
                   <p className="text-[11px] text-gray-400">
-                    Restoring will replace your current browser data. A safety backup of your current data will download automatically first.
+                    Restoring replaces planner data and may sync when signed in. A verified local recovery copy is required before replacement.
                   </p>
                 </div>
 
@@ -6279,12 +6133,19 @@ useEffect(() => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (tempEmail.trim()) {
-                            setSettings({ ...settings, email: tempEmail.trim() });
-                            showToast('Account email updated');
-                          }
-                          setAccountModal(null);
+                        disabled={emailBusy}
+                        onClick={async () => {
+                          const email=tempEmail.trim();
+                          if(emailBusy)return;
+                          if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){showToast('Enter a valid email address');return;}
+                          setEmailBusy(true);
+                          try{
+                            const {error}=await updateUserEmail(email);
+                            if(error)throw error;
+                            showToast('Email change requested. Follow the confirmation email instructions.');
+                            setTempEmail('');setAccountModal(null);
+                          }catch(error){showToast(error?.message||'Email change failed.');}
+                          finally{setEmailBusy(false);}
                         }}
                         className="px-5 py-1.5 rounded-lg bg-[#f25551] text-xs font-medium text-white"
                       >
@@ -6299,11 +6160,14 @@ useEffect(() => {
                     <h4 className="text-sm font-semibold text-white">Change Password</h4>
                     <input
                       type="password"
-                      placeholder="Enter new password"
+                      placeholder="Enter new password (minimum 8 characters)"
+                      autoComplete="new-password" minLength={8} maxLength={128} disabled={passwordBusy}
                       value={tempPassword}
                       onChange={(e) => setTempPassword(e.target.value)}
                       className="w-full px-3.5 py-2 rounded-lg bg-[#18181b] border border-[#36363e] text-xs text-white focus:outline-none focus:border-[#f25551]"
                     />
+                    <input type="password" autoComplete="new-password" placeholder="Confirm new password" value={tempPasswordConfirm} onChange={e=>setTempPasswordConfirm(e.target.value)} disabled={passwordBusy} className="w-full px-3.5 py-2 rounded-lg bg-[#18181b] border border-[#36363e] text-xs text-white"/>
+
                     <div className="flex justify-end gap-2 pt-2">
                       <button
                         type="button"
@@ -6314,11 +6178,19 @@ useEffect(() => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (tempPassword.trim()) {
-                            showToast('Password updated successfully');
-                          }
-                          setAccountModal(null);
+                        disabled={passwordBusy}
+                        onClick={async () => {
+                          if(passwordBusy)return;
+                          if(tempPassword.length<8||tempPassword.length>128){showToast('Use a password with 8 to 128 characters.');return;}
+                          if(tempPassword!==tempPasswordConfirm){showToast('Passwords do not match.');return;}
+                          setPasswordBusy(true);
+                          try{
+                            const {error}=await updateUserPassword(tempPassword);
+                            if(error)throw error;
+                            setTempPassword('');setTempPasswordConfirm('');setAccountModal(null);
+                            showToast('Account password updated successfully');
+                          }catch(error){showToast(error?.message||'Password update failed.');}
+                          finally{setPasswordBusy(false);}
                         }}
                         className="px-5 py-1.5 rounded-lg bg-[#f25551] text-xs font-medium text-white"
                       >
@@ -6391,7 +6263,7 @@ useEffect(() => {
           (deletedHistory.projects || []).find((p) => p.id === t.projectId);
         return {
           ...t,
-          projectName: proj ? proj.name : 'Tasks',
+          projectName: proj ? proj.name : 'Productive',
           projectColor: proj ? proj.color : '#3b82f6',
           status: t.archived ? 'Archived' : t.completed ? 'Completed' : 'Active',
           recordedMins: validSessions
@@ -6428,7 +6300,7 @@ useEffect(() => {
         const proj = projects.find((p) => p.id === t.projectId);
         return {
           ...t,
-          projectName: proj ? proj.name : 'Tasks',
+          projectName: proj ? proj.name : 'Productive',
           projectColor: proj ? proj.color : '#3b82f6',
           recordedMins: validSessions
             .filter((s) => s.taskId === t.id)
@@ -6849,7 +6721,7 @@ useEffect(() => {
                             {s.taskTitle}
                           </div>
                           <div className="text-[10px] text-gray-400">
-                            {proj ? proj.name : s.projectName || 'Tasks'} &bull; {s.date}
+                            {categoryName(sessionCategory(s)) || proj?.name || s.projectName || 'Unknown project'} &bull; {s.date}
                           </div>
                         </div>
                       </div>
@@ -6888,6 +6760,10 @@ useEffect(() => {
         if (isProfileMenuOpen) setIsProfileMenuOpen(false);
         if (taskbarPopoverMode) setTaskbarPopoverMode(null);
       }}
+      data-interface-theme="navy"
+      data-color-mode={interfaceAppearance.mode}
+      data-default-gradient={interfaceAppearance.gradient}
+      style={interfaceAppearance.vars}
       className={`ftd-shell h-screen w-screen ${
         isAmoled ? 'bg-black' : 'bg-[#121214]'
       } text-gray-100 flex flex-col overflow-hidden select-none font-sans`}
@@ -6903,18 +6779,20 @@ useEffect(() => {
             type="button"
             onClick={() => setIsSidebarOpen((prev) => !prev)}
             title={isSidebarOpen ? 'Hide sidebar' : 'Open sidebar'}
+            aria-expanded={isSidebarOpen}
+            aria-controls="workspace-sidebar"
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition flex items-center gap-1.5"
           >
             <SidebarToggleSVG isOpen={isSidebarOpen} />
           </button>
           <FocusLogoSVG size={22} />
           <span className="text-xs font-semibold text-gray-200 tracking-wide hidden sm:inline">
-            Focus To-Do
+            FOCUS PRO
           </span>
         </div>
 
         {/* Top Center Search Bar */}
-        <div className="relative flex-1 max-w-md mx-2">
+        <div className="ftd-top-search relative flex-1 max-w-md mx-2">
           <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -6935,7 +6813,7 @@ useEffect(() => {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="ftd-top-actions flex items-center gap-1.5 shrink-0">
           {/* Red Fireball Streak Pill */}
           <button
             type="button"
@@ -7172,10 +7050,16 @@ useEffect(() => {
         </div>
       )}
 {/* Main Split Content: Left Sidebar + Right Task Workspace */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="ftd-main-split flex-1 flex overflow-hidden relative min-h-0">
+        {isSidebarOpen && !searchQuery.trim() && (
+          <button type="button" className="ftd-mobile-scrim" aria-label="Close navigation drawer" onClick={() => setIsSidebarOpen(false)} />
+        )}
         {/* LEFT SIDEBAR (Hidden temporarily while searching or when collapsed by user) */}
         {!searchQuery.trim() && (
           <aside
+            id="workspace-sidebar"
+            data-sidebar-open={isSidebarOpen}
+            inert={!isSidebarOpen}
             className={`ftd-sidebar ${isSidebarOpen ? 'w-64 border-r border-[#242429]' : 'w-0 border-r-0'} ${
               isAmoled ? 'bg-black' : 'bg-[#18181b]'
             } flex flex-col min-h-0 transition-all duration-200 overflow-hidden shrink-0`}
@@ -7243,7 +7127,7 @@ useEffect(() => {
                             setAvailableUpdate(update);
                             setIsProfileMenuOpen(false);
                           } else {
-                            showToast('You are up to date. FocusToDoPro v1.0.2 is the latest version.');
+                            showToast('No newer update found for this platform.');
                           }
                         } catch (error) {
                           showToast(error?.message || 'Could not check for updates.');
@@ -7310,7 +7194,7 @@ useEffect(() => {
                       type="button"
                       onClick={async () => {
                         setIsProfileMenuOpen(false);
-                        await onLogout();
+                        try { await onLogout(); } catch(error) { showToast(error?.message || 'Sign out failed. Try again.'); }
                       }}
                       className="w-full text-left px-4 py-2 text-gray-100 hover:bg-white/10 transition"
                     >
@@ -7456,7 +7340,7 @@ useEffect(() => {
                       },
                       {
                         id: 'tasks',
-                        label: 'Tasks',
+                        label: 'Productive Task',
                         icon: Inbox,
                         color: '#3b82f6',
                         timeText:
@@ -7478,7 +7362,7 @@ useEffect(() => {
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => setActiveFilter(item.id)}
+                            onClick={() => { setActiveFilter(item.id); closeMobileSidebar(); }}
                             className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between text-xs transition ${
                               isSelected
                                 ? 'bg-[#28282f] text-white font-semibold'
@@ -7588,7 +7472,7 @@ useEffect(() => {
                           return (
                             <div key={proj.id} className="relative">
                               <div
-                                onClick={() => setActiveFilter(proj.id)}
+                                onClick={() => { setActiveFilter(proj.id); closeMobileSidebar(); }}
                                 style={isSelected ? { borderColor: `${proj.color}75`, backgroundColor: '#25252c' } : {}}
                                 className={`group w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition ${
                                   isSelected
@@ -7661,7 +7545,9 @@ useEffect(() => {
                                         prev === proj.id ? null : proj.id
                                       );
                                     }}
-                                    className="hidden group-hover:flex p-1 rounded hover:bg-white/10 text-gray-400 hover:text-white"
+                                    title="Project options"
+                                    aria-label={`Project options: ${proj.name}`}
+                                    className="flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded hover:bg-white/10 text-gray-400 hover:text-white"
                                   >
                                     <MoreHorizontal className="w-3.5 h-3.5" />
                                   </button>
@@ -7700,6 +7586,10 @@ useEffect(() => {
                                   >
                                     <Calendar className="w-3.5 h-3.5 text-amber-400" />
                                     <span>{proj.startDate ? 'Edit Schedule' : 'Schedule Project'}</span>
+                                  </button>
+                                  <button type="button" onClick={() => { setProjectMenuId(null); setProjectHistoryId(proj.id); }} className="w-full text-left px-3.5 py-2 text-gray-200 hover:bg-white/10 flex items-center gap-2 transition">
+                                    <Clock className="w-3.5 h-3.5 text-blue-400" />
+                                    <span>Project History</span>
                                   </button>
                                   <div className="my-1 border-t border-[#32323a]" />
                                   <button
@@ -7765,7 +7655,7 @@ useEffect(() => {
                                     return (
                                       <div
                                         key={sp.id}
-                                        onClick={() => setActiveFilter(sp.id)}
+                                        onClick={() => { setActiveFilter(sp.id); closeMobileSidebar(); }}
                                         className={`group px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition ${
                                           spSelected
                                             ? 'bg-[#28282f] text-white font-medium'
@@ -7783,6 +7673,9 @@ useEffect(() => {
                                           <span className="text-[10px] text-gray-500">
                                             {spTasks.length}
                                           </span>
+                                          <button type="button" title="Project History" aria-label={`Project History: ${sp.name}`} onClick={(e) => { e.stopPropagation(); setProjectHistoryId(sp.id); }} className="p-1 text-gray-400 hover:text-blue-400">
+                                            <Clock className="w-3 h-3" />
+                                          </button>
                                           <button
                                             type="button"
                                             onClick={(e) => {
@@ -7851,63 +7744,6 @@ useEffect(() => {
                 </div>
               )}
 
-              {/* Quick Glance stats widget to remove empty void & enhance productivity */}
-              <div className="mt-4 pt-3 border-t border-[#222228] px-2.5 space-y-3">
-                <div className="text-[10px] font-semibold text-gray-400 tracking-wider uppercase flex items-center justify-between">
-                  <span>Focus Glance</span>
-                  <span className="text-[10px] font-normal text-gray-500">Today</span>
-                </div>
-
-                {/* Today focus progress */}
-                <div className="p-2.5 rounded-xl bg-[#1b1b20] border border-[#272730] space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-gray-300">Daily Target</span>
-                    <span className="text-white font-medium">
-                      {formatHoursMins(workspaceStats.todayFocusMins).text} / {activeTabGoalHours}h
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full bg-[#272730] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#ef5350] to-[#f87171] rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, Math.round((workspaceStats.todayFocusMins / (activeTabGoalHours * 60 || 1)) * 100))}%`
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-gray-400 pt-0.5">
-                    <span>{tasks.filter((t) => !t.completed).length} pending tasks</span>
-                    <span>{projects.filter((p) => !p.parentId && !p.archived).length} projects</span>
-                  </div>
-                </div>
-
-                {/* Upcoming Scheduled Projects */}
-                {(() => {
-                  const scheduledProjects = projects.filter(
-                    (p) => !p.archived && (p.startDate || p.reminderSchedule === 'date')
-                  );
-                  if (scheduledProjects.length === 0) return null;
-                  return (
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] text-gray-400 font-medium">Upcoming Schedules</span>
-                      {scheduledProjects.slice(0, 3).map((sp) => (
-                        <div
-                          key={sp.id}
-                          onClick={() => setActiveFilter(sp.id)}
-                          className="px-2 py-1.5 rounded-lg bg-[#18181d] border border-[#26262e] text-[11px] flex items-center justify-between cursor-pointer hover:border-gray-600 transition"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: sp.color }} />
-                            <span className="text-gray-200 truncate">{sp.name}</span>
-                          </div>
-                          <span className="text-[10px] text-amber-400/90 shrink-0 font-medium ml-1">
-                            {formatShortDateLabel(sp.startDate || sp.reminderDate)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
             </div>
 
           {/* Sidebar Footer: + Add Project, Tag, Folder */}
@@ -7949,7 +7785,7 @@ useEffect(() => {
 
         {/* RIGHT MAIN WORKSPACE */}
         <main
-          className={`flex-1 flex flex-col overflow-hidden ${
+          className={`ftd-workspace flex-1 flex flex-col overflow-hidden ${
             isAmoled ? 'bg-black' : 'bg-[#121214]'
           } relative`}
         >
@@ -8046,19 +7882,13 @@ useEffect(() => {
           ) : (
             <>
           <div
-            onDoubleClick={(e) => {
-              if (e.target === e.currentTarget && activeFilter.startsWith('proj-')) {
-                setNewTaskProjectId(activeFilter);
-                taskInputRef.current?.focus();
-              }
-            }}
             className="flex-1 overflow-y-auto px-4 sm:px-8 pt-6 pb-36 sm:pb-28 max-w-5xl w-full mx-auto space-y-5"
           >
             {/* Workspace Header & Project Layout (Green KPI -> Yellow Date/Efficiency -> Purple Sub-Projects) */}
             {(() => {
               const isProjectView = !searchQuery.trim() && activeFilter.startsWith('proj-');
               const dateSwitcherAndEfficiency = (
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 flex-1 min-w-0 w-full">
+                <div className="workspace-header-controls flex flex-wrap items-center gap-3 min-w-0">
                   {!searchQuery.trim() && (
                     <div className="flex items-center gap-1 bg-[#1b1b1f] border border-[#2a2a30] rounded-xl p-1 shrink-0">
                       <button
@@ -8164,7 +7994,7 @@ useEffect(() => {
                   )}
 
                   {!searchQuery.trim() && !isFuturePlannerTab && (
-                    <div className="hidden sm:flex items-center gap-2 flex-1 min-w-0">
+                    <div className="workspace-header-efficiency hidden sm:flex items-center gap-2 flex-1 min-w-0">
                       {(() => {
                         const focusMins = workspaceStats.selectedDayFocusMins;
                         const goalTotalMins = isWeekTab
@@ -8252,7 +8082,7 @@ useEffect(() => {
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-3 w-full">
-                      <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight sm:w-40 shrink-0 truncate">
+                      <h1 className="workspace-view-title">
                         {activeViewMeta.title}
                       </h1>
                       {dateSwitcherAndEfficiency}
@@ -8273,12 +8103,12 @@ useEffect(() => {
                 <>
                   {/* 1. Project Title & Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="workspace-project-heading flex items-center gap-3 min-w-0">
                       <span
                         className="w-4 h-4 rounded-md shrink-0 shadow-sm"
                         style={{ backgroundColor: projectColor }}
                       />
-                      <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight truncate">
+                      <h1 className="workspace-view-title workspace-project-title">
                         {activeViewMeta.title}
                       </h1>
                       {currentProject?.inactive && (
@@ -8394,7 +8224,7 @@ useEffect(() => {
                         <button
                           key={sp.id}
                           type="button"
-                          onClick={() => setActiveFilter(sp.id)}
+                          onClick={() => { setActiveFilter(sp.id); closeMobileSidebar(); }}
                           className="px-3 py-1 rounded-full bg-[#1c1c21] hover:bg-[#26262e] border border-[#2e2e38] text-xs text-gray-200 flex items-center gap-2 transition"
                         >
                           <span
@@ -8486,13 +8316,13 @@ useEffect(() => {
                   isToday &&
                   timerStatus === 'running' &&
                   (timerMode === 'countdown'
-                    ? settings.pomodoroLength * 60 - secondsLeft >= 60
+                    ? clockRef.current.duration - secondsLeft >= 60
                     : elapsedStopwatchSecs >= 60);
 
                 if (hasLiveSessionRunning) {
                   const activeRunMins =
                     timerMode === 'countdown'
-                      ? Math.floor((settings.pomodoroLength * 60 - secondsLeft) / 60)
+                      ? Math.floor((clockRef.current.duration - secondsLeft) / 60)
                       : Math.floor(elapsedStopwatchSecs / 60);
                   const liveStartHour = Math.max(0, liveHour - activeRunMins / 60);
                   const liveStartX = (liveStartHour / 24) * svgW;
@@ -8839,7 +8669,7 @@ useEffect(() => {
 
             {/* INDEPENDENT ADD TASK BAR (Available in All Tabs Except Completed & Past Read-Only Dates) */}
             {activeFilter !== 'completed' && !isHistoricalReadOnly && (
-              <div className="relative">
+              <div className="ftd-add-task relative">
                 <form
                   onSubmit={handleAddTask}
                   className="rounded-xl bg-[#18181b] border border-[#28282f] focus-within:border-[#ef5350]/60 px-4 py-2.5 flex flex-wrap items-center gap-3 transition"
@@ -8892,7 +8722,9 @@ useEffect(() => {
                   {/* Project Selector (Available in All Non-Project Tabs except Completed, with None + Add Project) */}
                   {!activeFilter.startsWith('proj-') && (
                     <select
-                      value={newTaskProjectId || 'none'}
+                      aria-label="Task category"
+                      value={activeFilter === 'tasks' ? 'none' : newTaskProjectId || 'none'}
+                      disabled={activeFilter === 'tasks'}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val === '__add_project__') {
@@ -8906,7 +8738,7 @@ useEffect(() => {
                       }}
                       className="px-2.5 py-1 rounded-lg bg-[#222227] border border-[#32323a] text-xs text-gray-200 focus:outline-none focus:border-[#ef5350]"
                     >
-                      <option value="none">None</option>
+                      <option value="none">Productive</option>
                       {projects
                         .filter((p) => !p.archived)
                         .map((p) => (
@@ -9140,54 +8972,30 @@ useEffect(() => {
                   </div>
                 )}
 
-                {/* POPOVER 2: CURRENT WEEK DAY SELECTOR (Month Header + "20 Friday" without Year) */}
+                {/* Current calendar week: Monday to Sunday */}
                 {taskbarPopoverMode === 'thisWeek' && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#1e1e23] border border-[#34343e] overflow-hidden shadow-2xl z-40"
-                  >
+                  <div onClick={(e) => e.stopPropagation()} className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#1e1e23] border border-[#34343e] overflow-hidden shadow-2xl z-40" data-current-week-picker>
                     <div className="px-4 py-2.5 border-b border-[#2c2c35] text-center text-xs font-semibold text-white">
-                      {new Date().toLocaleDateString('en-US', { month: 'long' })}
+                      {new Date(currentWeekDays[0].dateStr + 'T00:00:00').toLocaleDateString('en-US', {month:'long'})}
+                      {currentWeekDays[0].monthStr !== currentWeekDays[6].monthStr ? ' / ' + new Date(currentWeekDays[6].dateStr + 'T00:00:00').toLocaleDateString('en-US', {month:'long'}) : ''}
                     </div>
                     <div className="p-2 space-y-1 max-h-64 overflow-y-auto">
-                      {Array.from({ length: 7 }, (_, idx) => {
-                        const d = new Date();
-                        d.setDate(d.getDate() + idx);
-                        const ymd = `${d.getFullYear()}-${String(
-                          d.getMonth() + 1
-                        ).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                        const dayLabel = `${d.getDate()} ${d.toLocaleDateString('en-US', {
-                          weekday: 'long',
-                        })}`;
-                        const isSelected =
-                          newTaskDue === 'week' && newTaskCustomDate === ymd;
-                        return (
-                          <button
-                            key={ymd}
-                            type="button"
-                            onClick={() => {
-                              setNewTaskDue('week');
-                              setNewTaskCustomDate(ymd);
-                              setTaskbarPopoverMode(null);
-                            }}
-                            className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
-                              isSelected
-                                ? 'bg-[#ef5350] text-white font-semibold'
-                                : 'text-gray-200 hover:bg-white/10'
-                            }`}
-                          >
-                            <span>{dayLabel}</span>
-                            {idx === 0 && (
-                              <span
-                                className={`text-[10px] ${
-                                  isSelected ? 'text-white/90' : 'text-[#ef5350]'
-                                }`}
-                              >
-                                Today
-                              </span>
-                            )}
-                          </button>
-                        );
+                      {currentWeekDays.map(({dateStr: ymd, isToday}) => {
+                        const d = new Date(ymd + 'T00:00:00');
+                        const past = ymd < todayStr;
+                        const selected = newTaskDue === 'week' && newTaskCustomDate === ymd;
+                        return <button key={ymd} type="button" data-week-date={ymd} disabled={past}
+                          onClick={() => {
+                            if (ymd < getDateStr(0)) return;
+                            setNewTaskDue('week');
+                            setNewTaskCustomDate(ymd);
+                            setTaskbarPopoverMode(null);
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${past ? 'text-gray-500 opacity-55 cursor-not-allowed' : selected ? 'bg-[#ef5350] text-white font-semibold' : 'text-gray-200 hover:bg-white/10'}`}>
+                          <span>{d.getDate()} {d.toLocaleDateString('en-US', {weekday:'long'})}</span>
+                          {isToday && <span className="text-[10px] text-[#ef5350]">Today</span>}
+                          {past && <span className="text-[10px]">Past</span>}
+                        </button>;
                       })}
                     </div>
                   </div>
@@ -9308,19 +9116,13 @@ useEffect(() => {
                 const proj = task.projectId
                   ? projects.find((p) => p.id === task.projectId)
                   : null;
-                const canOpenTaskDetail =
-                  activeFilter === 'today' || activeFilter.startsWith('proj-');
                 return (
                   <div
                     key={task.id}
-                    onClick={() => {
-                      if (canOpenTaskDetail) {
-                        setOpenedTaskDetailId(task.id);
-                      }
-                    }}
-                    className={`relative group rounded-xl bg-[#18181b] hover:bg-[#1e1e23] border border-[#24242a] px-4 py-3 flex items-center justify-between gap-3 transition ${
-                      canOpenTaskDetail ? 'cursor-pointer' : ''
-                    }`}
+                    onClick={() => setOpenedTaskDetailId(task.id)}
+                    data-task-row="active"
+                    data-menu-open={taskMenuId === task.id}
+                    className="ftd-task-row relative group rounded-xl bg-[#18181b] hover:bg-[#1e1e23] border border-[#24242a] px-4 py-2 flex items-center justify-between gap-3 transition cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <button
@@ -9344,7 +9146,7 @@ useEffect(() => {
                         <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
                       </button>
 
-                      <div className="min-w-0 flex-1">
+                      <div className="ftd-task-content min-w-0 flex-1 text-left" title={[task.title, proj?.name, task.dueDate ? (task.dueDate === todayStr ? "Today" : task.dueDate) : "", `${task.completedPomodoros || 0}/${task.estPomodoros || 0} Pomodoros`, task.reminderTime ? `Reminder: ${task.reminderTime}` : ""].filter(Boolean).join(" · ")}>
                         {editingTaskId === task.id ? (
                           <input
                             type="text"
@@ -9370,60 +9172,23 @@ useEffect(() => {
                             className="w-full bg-[#121215] border border-[#ef5350] rounded px-2 py-0.5 text-xs sm:text-sm text-white focus:outline-none"
                           />
                         ) : (
-                          <div
-                            onDoubleClick={(e) => {
+                          <button
+                            type="button"
+                            onClick={(e) => {
                               e.stopPropagation();
-                              setEditingTaskId(task.id);
-                              setEditingTaskTitle(task.title);
+                              setOpenedTaskDetailId(task.id);
                             }}
-                            className="text-xs sm:text-sm text-gray-100 truncate"
+                            className="ftd-task-title block w-full bg-transparent p-0 border-0 text-xs sm:text-sm text-gray-100 text-left break-words"
                           >
                             {task.title}
-                          </div>
+                          </button>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                          {Array.from({
-                            length: Math.max(
-                              1,
-                              Math.min(8, Math.max(task.estPomodoros, task.completedPomodoros))
-                            ),
-                          }).map((_, idx) => (
-                            <TomatoIcon
-                              key={idx}
-                              filled={idx < task.completedPomodoros}
-                              size={10}
-                            />
-                          ))}
-                          {proj && (
-                            <span
-                              className="text-[10px] font-medium flex items-center gap-1"
-                              style={{ color: proj.color }}
-                            >
-                              <span
-                                className="w-1.5 h-1.5 rounded-full"
-                                style={{ backgroundColor: proj.color }}
-                              />
-                              {proj.name}
-                            </span>
-                          )}
-                          {task.dueDate && (
-                            <span className="text-[10px] text-gray-500">
-                              {task.dueDate === todayStr ? 'Today' : task.dueDate}
-                            </span>
-                          )}
-                          {task.reminderTime && (
-                            <span className="text-[10px] text-[#ef5350] flex items-center gap-0.5">
-                              <Bell className="w-2.5 h-2.5" />
-                              {task.reminderTime}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                                              </div>
                     </div>
 
                     {/* Task Right Actions: Three-Dot Menu, Archive Button, Delete Button */}
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="ftd-task-actions flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -9431,7 +9196,7 @@ useEffect(() => {
                           setTaskMenuId((prev) => (prev === task.id ? null : task.id));
                         }}
                         title="Task Options"
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
                       >
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
@@ -9443,7 +9208,7 @@ useEffect(() => {
                           handleArchiveTask(task);
                         }}
                         title="Archive Task"
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-500 hover:text-amber-400 hover:bg-white/5 transition"
+                        className="p-1.5 rounded-lg text-gray-500 hover:text-amber-400 hover:bg-white/5 transition"
                       >
                         <Archive className="w-3.5 h-3.5" />
                       </button>
@@ -9455,7 +9220,7 @@ useEffect(() => {
                           handleDeleteTask(task.id);
                         }}
                         title="Delete Task"
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-500 hover:text-[#ef5350] hover:bg-white/5 transition"
+                        className="p-1.5 rounded-lg text-gray-500 hover:text-[#ef5350] hover:bg-white/5 transition"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -9523,20 +9288,7 @@ useEffect(() => {
               })}
 
               {activeTasks.length === 0 && (
-                <div
-                  onDoubleClick={(event) => {
-                    if (event.target !== event.currentTarget || !activeFilter.startsWith('proj-')) return;
-                    setNewTaskProjectId(activeFilter);
-                    requestAnimationFrame(() => taskInputRef.current?.focus());
-                  }}
-                  className={`text-center py-10 text-xs text-gray-500 ${
-                    activeFilter.startsWith('proj-') ? 'cursor-text rounded-xl hover:bg-white/[0.02]' : ''
-                  }`}
-                >
-                  {activeFilter.startsWith('proj-')
-                    ? 'No pending tasks. Double-click here to add one.'
-                    : 'No pending tasks in this view.'}
-                </div>
+                <div className="text-center py-10 text-xs text-gray-500">No pending tasks in this view.</div>
               )}
             </div>
 
@@ -9571,14 +9323,7 @@ useEffect(() => {
                       return (
                         <div
                           key={task.id}
-                          onClick={() => {
-                            if (
-                              activeFilter === 'today' ||
-                              activeFilter.startsWith('proj-')
-                            ) {
-                              setOpenedTaskDetailId(task.id);
-                            }
-                          }}
+                          onClick={() => setOpenedTaskDetailId(task.id)}
                           className="group rounded-xl bg-[#161619] border border-[#222228] px-4 py-2.5 flex items-center justify-between gap-3 opacity-75 hover:opacity-100 cursor-pointer transition"
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -9592,9 +9337,9 @@ useEffect(() => {
                             >
                               <Check className="w-2.5 h-2.5 stroke-[3]" />
                             </button>
-                            <span className="text-xs sm:text-sm text-gray-400 line-through truncate">
+                            <button type="button" onClick={(e) => { e.stopPropagation(); setOpenedTaskDetailId(task.id); }} className="bg-transparent p-0 border-0 text-left text-xs sm:text-sm text-gray-400 line-through truncate">
                               {task.title}
-                            </span>
+                            </button>
                             {proj && (
                               <span
                                 className="text-[10px] font-medium shrink-0"
@@ -9622,42 +9367,10 @@ useEffect(() => {
               </div>
             )}
 
-            {/* Project View Empty Space Double-Click Area (Windows Mouse & Android Tap) */}
-            {activeFilter.startsWith('proj-') && (
-              <div
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setNewTaskProjectId(activeFilter);
-                  taskInputRef.current?.focus();
-                  taskInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }}
-                onClick={() => {
-                  if (window.innerWidth < 768) {
-                    setNewTaskProjectId(activeFilter);
-                    taskInputRef.current?.focus();
-                    taskInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                }}
-                className="mt-6 min-h-[140px] rounded-2xl border-2 border-dashed border-[#26262e] hover:border-[#383844] flex flex-col items-center justify-center gap-2.5 p-6 text-gray-500 hover:text-gray-400 transition cursor-pointer select-none group"
-                title="Double-click empty space to add task"
-              >
-                <div className="w-10 h-10 rounded-full bg-white/5 group-hover:bg-white/10 flex items-center justify-center transition">
-                  <Plus className="w-5 h-5 text-gray-400 group-hover:text-white" />
-                </div>
-                <div className="text-center">
-                  <p className="text-xs text-gray-400 font-medium group-hover:text-gray-200">
-                    Double-click empty space to add task
-                  </p>
-                  <p className="text-[11px] text-gray-600 mt-0.5 md:hidden">
-                    (Tap to create a new task in this project)
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Floating Bottom Mini-Player Pill */}
-          <div className="absolute bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-30">
+          <div className="ftd-mini-player absolute bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-30">
             <div
               onClick={() => setActiveView('focus')}
               className="flex items-center gap-3.5 px-4 py-2 rounded-2xl bg-[#1b1b20]/95 backdrop-blur-md border border-[#2e2e36] shadow-2xl cursor-pointer hover:border-[#42424d] transition"
@@ -9674,7 +9387,7 @@ useEffect(() => {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (timerStatus === 'running') {
+                  if (timerStatus === 'running' || timerStatus === 'break') {
                     setTimerStatus('paused');
                   } else {
                     soundEngine.init();
@@ -9683,7 +9396,7 @@ useEffect(() => {
                 }}
                 className="w-8 h-8 rounded-full border border-white/25 hover:border-white flex items-center justify-center text-white transition"
               >
-                {timerStatus === 'running' ? (
+                {(timerStatus === 'running' || timerStatus === 'break') ? (
                   <Pause className="w-3.5 h-3.5" />
                 ) : (
                   <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
@@ -9696,7 +9409,7 @@ useEffect(() => {
         </main>
 
         {/* MOBILE BOTTOM NAVIGATION BAR (md:hidden) */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#161619]/95 backdrop-blur-md border-t border-[#26262d] px-3 py-1.5 flex items-center justify-around">
+        <nav aria-label="Mobile navigation" className="ftd-mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#161619]/95 backdrop-blur-md border-t border-[#26262d] px-3 py-1.5 flex items-center justify-around">
           <button
             type="button"
             onClick={() => {
@@ -9996,23 +9709,23 @@ useEffect(() => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-[#18181c] border border-[#2e2e36] overflow-hidden shadow-2xl max-sm:rounded-b-none"
+            className="reminder-sheet w-full max-w-sm rounded-2xl bg-[#18181c] border border-[#2e2e36] overflow-hidden shadow-2xl"
           >
             <div className="pt-5 pb-4 px-5 text-center border-b border-[#25252b]">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">Reminder Settings</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">New reminder</h3>
               <button
                 type="button"
                 onClick={() => {
-                  loadReminderTime(reminderTarget?.reminderTime || '09:00');
+
                   setIsTimeClockPickerOpen(true);
                 }}
                 className="inline-flex flex-col items-center group py-1 px-4 rounded-2xl hover:bg-white/5 transition"
               >
                 <span className="text-3xl sm:text-4xl font-bold text-white tracking-wider group-hover:text-[#ef5350] transition tabular-nums">
-                  {`${tempReminderHour.padStart(2, '0')}:${tempReminderMinute.padStart(2, '0')} ${tempReminderPeriod}`}
+                  {getReminderTime24()}
                 </span>
                 <span className="text-[11px] text-[#ef5350] font-medium mt-1 flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> Tap to change time
+                  Reminder time
                 </span>
               </button>
             </div>
@@ -10032,7 +9745,8 @@ useEffect(() => {
                       key={item.id}
                       type="button"
                       onClick={() => updateReminderTarget({ reminderType: item.id })}
-                      className={`min-h-[44px] py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+                      aria-pressed={active}
+                       className={`reminder-choice min-h-[44px] py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
                         active
                           ? 'bg-[#ef5350] text-white shadow-md shadow-red-500/20'
                           : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'
@@ -10060,7 +9774,8 @@ useEffect(() => {
                       key={opt.id}
                       type="button"
                       onClick={() => updateReminderTarget({ reminderSchedule: opt.id })}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition text-left text-xs ${
+                      aria-pressed={selected}
+                       className={`reminder-schedule-option w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition text-left text-xs ${
                         selected
                           ? 'bg-[#252530] border-[#ef5350] text-white font-medium'
                           : 'bg-[#1c1c22] border-[#2c2c36] text-gray-300 hover:border-gray-500'
@@ -10142,7 +9857,7 @@ useEffect(() => {
                 onClick={() => {
                   const formatted = getReminderTime24();
                   const effectiveType =
-                    reminderTarget?.reminderType === 'none' ? 'notification' : (reminderTarget?.reminderType || 'notification');
+                    reminderTarget?.reminderType || 'none';
                   if (reminderModalContext === 'addProject') {
                     setNewProjectReminderTime(formatted);
                     setNewProjectReminderType(effectiveType);
@@ -10180,228 +9895,25 @@ useEffect(() => {
       {/* POLISHED CUSTOM CLOCK & TIME PICKER (DARK THEME, MOBILE & DESKTOP)   */}
       {/* ==================================================================== */}
       {isTimeClockPickerOpen && (
-        <div
-          onClick={() => setIsTimeClockPickerOpen(false)}
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-[#1a1a20] border border-[#32323e] p-5 sm:p-6 shadow-2xl space-y-4 max-sm:rounded-b-none"
-          >
-            <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-gray-400 uppercase">
-              <span className="flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-[#ef5350]" />
-                Select Time
-              </span>
-              <span className="text-[11px] text-gray-500 lowercase">12-hour format</span>
-            </div>
-
-            {/* Clear Selected-Time Display Header */}
-            <div className="flex items-center justify-center gap-3 py-2 bg-[#22222a] rounded-2xl border border-[#2e2e38] p-3">
-              <button
-                type="button"
-                onClick={() => setTimePickerMode('hours')}
-                className={`min-w-[68px] h-16 rounded-xl flex items-center justify-center text-3xl sm:text-4xl font-bold transition tabular-nums ${
-                  timePickerMode === 'hours'
-                    ? 'bg-[#3b2328] border-2 border-[#ef5350] text-white shadow-lg shadow-red-500/20'
-                    : 'bg-[#18181c] border border-[#34343e] text-gray-300 hover:text-white'
-                }`}
-              >
-                {tempReminderHour.padStart(2, '0')}
-              </button>
-
-              <span className="text-3xl font-bold text-gray-400 pb-1">:</span>
-
-              <button
-                type="button"
-                onClick={() => setTimePickerMode('minutes')}
-                className={`min-w-[68px] h-16 rounded-xl flex items-center justify-center text-3xl sm:text-4xl font-bold transition tabular-nums ${
-                  timePickerMode === 'minutes'
-                    ? 'bg-[#3b2328] border-2 border-[#ef5350] text-white shadow-lg shadow-red-500/20'
-                    : 'bg-[#18181c] border border-[#34343e] text-gray-300 hover:text-white'
-                }`}
-              >
-                {tempReminderMinute.padStart(2, '0')}
-              </button>
-
-              {/* AM / PM Selector */}
-              <div className="flex flex-col gap-1.5 ml-2">
-                {['AM', 'PM'].map((period) => (
-                  <button
-                    key={period}
-                    type="button"
-                    onClick={() => setTempReminderPeriod(period)}
-                    className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition ${
-                      tempReminderPeriod === period
-                        ? 'bg-[#ef5350] text-white shadow'
-                        : 'bg-[#18181c] border border-[#34343e] text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    {period}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Segment Title & Mode Switcher */}
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-medium text-gray-300">
-                {timePickerMode === 'hours' ? 'Choose Hour (1 - 12)' : 'Choose Minute (00 - 59)'}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (timePickerMode === 'hours') {
-                      const cur = Number(tempReminderHour) || 12;
-                      const next = cur <= 1 ? 12 : cur - 1;
-                      setTempReminderHour(String(next).padStart(2, '0'));
-                    } else {
-                      const cur = Number(tempReminderMinute) || 0;
-                      const next = cur <= 0 ? 59 : cur - 1;
-                      setTempReminderMinute(String(next).padStart(2, '0'));
-                    }
-                  }}
-                  className="px-2 py-1 rounded bg-[#24242d] hover:bg-[#30303c] text-xs text-gray-300"
-                >
-                  -1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (timePickerMode === 'hours') {
-                      const cur = Number(tempReminderHour) || 12;
-                      const next = cur >= 12 ? 1 : cur + 1;
-                      setTempReminderHour(String(next).padStart(2, '0'));
-                    } else {
-                      const cur = Number(tempReminderMinute) || 0;
-                      const next = cur >= 59 ? 0 : cur + 1;
-                      setTempReminderMinute(String(next).padStart(2, '0'));
-                    }
-                  }}
-                  className="px-2 py-1 rounded bg-[#24242d] hover:bg-[#30303c] text-xs text-gray-300"
-                >
-                  +1
-                </button>
-              </div>
-            </div>
-
-            {/* Hour Mode Grid (1 to 12) */}
-            {timePickerMode === 'hours' && (
-              <div className="grid grid-cols-4 gap-2">
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => {
-                  const hStr = String(h).padStart(2, '0');
-                  const isSelected = String(Number(tempReminderHour)) === String(h);
-                  return (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => {
-                        setTempReminderHour(hStr);
-                        // Auto switch to minutes for quick entry
-                        setTimePickerMode('minutes');
-                      }}
-                      className={`min-h-[44px] rounded-xl border text-sm font-semibold transition tabular-nums ${
-                        isSelected
-                          ? 'bg-[#ef5350] border-[#ef5350] text-white shadow-md shadow-red-500/20'
-                          : 'bg-[#22222a] border-[#2e2e38] text-gray-200 hover:border-gray-500 hover:text-white'
-                      }`}
-                    >
-                      {h}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Minute Mode Grid (:00, :05, :10, :15, :20, :25, :30, :35, :40, :45, :50, :55) */}
-            {timePickerMode === 'minutes' && (
-              <div className="grid grid-cols-4 gap-2">
-                {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map((m) => {
-                  const isSelected = tempReminderMinute === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setTempReminderMinute(m)}
-                      className={`min-h-[44px] rounded-xl border text-sm font-semibold transition tabular-nums ${
-                        isSelected
-                          ? 'bg-[#ef5350] border-[#ef5350] text-white shadow-md shadow-red-500/20'
-                          : 'bg-[#22222a] border-[#2e2e38] text-gray-200 hover:border-gray-500 hover:text-white'
-                      }`}
-                    >
-                      :{m}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Quick Common Presets Chips */}
-            <div className="pt-1 border-t border-[#2a2a34]">
-              <div className="text-[10px] text-gray-400 font-medium mb-1.5">Quick Presets:</div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { label: '08:00 AM', time: '08:00' },
-                  { label: '09:00 AM', time: '09:00' },
-                  { label: '12:00 PM', time: '12:00' },
-                  { label: '03:00 PM', time: '15:00' },
-                  { label: '06:00 PM', time: '18:00' },
-                  { label: '09:00 PM', time: '21:00' },
-                ].map((p) => (
-                  <button
-                    key={p.time}
-                    type="button"
-                    onClick={() => loadReminderTime(p.time)}
-                    className="px-2.5 py-1 rounded-lg bg-[#22222a] hover:bg-[#2c2c36] border border-[#2e2e38] text-[11px] text-gray-300 hover:text-white transition"
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Actions: Cancel & OK */}
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#2a2a34]">
-              <button
-                type="button"
-                onClick={() => setIsTimeClockPickerOpen(false)}
-                className="px-5 py-2.5 rounded-xl bg-transparent hover:bg-white/5 border border-gray-600 text-xs font-semibold text-gray-300 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const formatted = getReminderTime24();
-                  if (reminderModalContext === 'editProject' && editingProject) {
-                    setEditingProject({
-                      ...editingProject,
-                      startTime: formatted,
-                      reminderTime: formatted,
-                    });
-                  } else if (reminderModalContext === 'addProject') {
-                    setNewProjectStartTime(formatted);
-                    setNewProjectReminderTime(formatted);
-                  } else if (reminderModalContext === 'projectSchedule' && schedulingProject) {
-                    setSchedulingProject({
-                      ...schedulingProject,
-                      startTime: formatted,
-                      reminderTime: formatted,
-                    });
-                  }
-                  setIsTimeClockPickerOpen(false);
-                }}
-                className="px-6 py-2.5 rounded-xl bg-[#ef5350] hover:bg-[#e53935] text-xs font-bold text-white transition shadow-lg shadow-red-500/20"
-              >
-                Confirm Time
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReminderClock initialTime={getReminderTime24()}
+          onCancel={() => setIsTimeClockPickerOpen(false)}
+          onConfirm={(formatted) => {
+            loadReminderTime(formatted);
+            if (!isReminderModalOpen) {
+              if (reminderModalContext === 'editProject' && editingProject) {
+                setEditingProject(prev => ({ ...prev, startTime: formatted, reminderTime: formatted }));
+              } else if (reminderModalContext === 'addProject') {
+                setNewProjectStartTime(formatted);
+                setNewProjectReminderTime(formatted);
+              } else if (reminderModalContext === 'projectSchedule' && schedulingProject) {
+                setSchedulingProject(prev => ({ ...prev, startTime: formatted, reminderTime: formatted }));
+              }
+            }
+            setIsTimeClockPickerOpen(false);
+          }}
+        />
       )}
 
-      {/* ==================================================================== */}
       {/* DEDICATED PROJECT START SCHEDULING MODAL (CALENDAR DATE & TIME)      */}
       {/* ==================================================================== */}
       {isProjectScheduleModalOpen && schedulingProject && (
@@ -10740,24 +10252,6 @@ useEffect(() => {
               })}
             </div>
 
-            {/* Quick Goal Preset Chips */}
-            <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3">
-              {[1, 2, 3, 4, 5, 6, 8].map((h) => (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => setTempGoalHours(h)}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition ${
-                    tempGoalHours === h
-                      ? 'bg-[#ef5350] text-white font-semibold'
-                      : 'bg-white/5 hover:bg-white/10 text-gray-300'
-                  }`}
-                >
-                  {h}h
-                </button>
-              ))}
-            </div>
-
             <div className="flex items-center justify-between gap-3 mt-4">
               <button
                 type="button"
@@ -10886,6 +10380,12 @@ useEffect(() => {
       {/* USER HISTORY & CLASSIFIED ARCHIVE MODAL */}
       {isUserHistoryOpen && renderUserHistoryModal()}
 
+      {/* Read-only project history, including individual sub-projects. */}
+      {projectHistoryId && (() => {
+        const project = projects.find(p => p.id === projectHistoryId);
+        return project ? <ProjectHistory project={project} tasks={tasks} sessions={validSessions} deletedHistory={deletedHistory} today={getDateStr(0)} onClose={() => setProjectHistoryId(null)} /> : null;
+      })()}
+
       {/* TASK DETAIL, GOOGLE KEEP NOTES & PLAY HISTORY PAGE (Today & Project Tabs Only) */}
       {openedTaskDetailId && (() => {
         const detailTask = tasks.find((t) => t.id === openedTaskDetailId);
@@ -10893,11 +10393,7 @@ useEffect(() => {
         const detailProj = projects.find((p) => p.id === detailTask.projectId);
         const taskNotes = detailTask.notes || [];
         const taskPlaySessions = validSessions
-          .filter(
-            (s) =>
-              s.taskId === detailTask.id ||
-              s.taskTitle.toLowerCase() === detailTask.title.toLowerCase()
-          )
+          .filter(s => s.taskId === detailTask.id)
           .sort((a, b) => b.date.localeCompare(a.date) || b.startHour - a.startHour);
         const totalTaskPlayedMins = taskPlaySessions.reduce(
           (acc, s) => acc + s.durationMins,
@@ -11135,6 +10631,7 @@ useEffect(() => {
             onClick={() => {
               setNoteMenuOpen(false);
             }}
+            data-task-detail-page="true"
             className="fixed inset-0 z-50 bg-[#121214] text-gray-100 flex flex-col overflow-hidden"
           >
             {/* Top Task Page Navigation Header */}
@@ -11184,7 +10681,7 @@ useEffect(() => {
                     className="text-sm font-semibold mt-1 truncate"
                     style={{ color: detailProj?.color || '#3b82f6' }}
                   >
-                    {detailProj?.name || 'Tasks'}
+                    {detailProj?.name || (isProductiveTask(detailTask) ? 'Productive' : 'Unknown project')}
                   </div>
                 </div>
                 <div>
@@ -12662,7 +12159,7 @@ useEffect(() => {
             <button
               type="button"
               onClick={() => {
-                const shareText = `${settings.username} achieved a ${streakCelebrationData.streakDays}-day study streak on Focus To-Do!`;
+                const shareText = `${settings.username} achieved a ${streakCelebrationData.streakDays}-day study streak on FOCUS PRO!`;
                 navigator.clipboard?.writeText(shareText).catch(() => {});
                 showToast('Streak achievement copied to clipboard!');
               }}
@@ -12771,6 +12268,12 @@ useEffect(() => {
               type="button"
               disabled={updateBusy}
               onClick={async () => {
+                if(timerStatusRef.current!=='idle'){
+                  setUpdateError('Finish or stop your current focus session before installing an update.');
+                  setUpdateStatus('error');return;
+                }
+                try{saveRecovery(localStorage,userStorageKey('ftd_before_update_v3'),syncSnapshot);}
+                catch{setUpdateError('Update blocked: local recovery copy could not be saved.');setUpdateStatus('error');return;}
                 setUpdateBusy(true);
                 setUpdateProgress(0);
                 setUpdateStatus('downloading');
@@ -12783,12 +12286,20 @@ useEffect(() => {
                   if (result?.permissionRequired) {
                     setUpdateStatus('error');
                     setUpdateError('Android requires "Install unknown apps" permission for FocusToDoPro. Please enable it in Settings, then tap Retry.');
+                  } else if (result?.manual) {
+                    setUpdateStatus('idle');
+                    setUpdateMessage('Release page opened. Download the correct portable version manually.');
+                  } else if (result?.reloading) {
+                    setUpdateStatus('complete');
+                    setUpdateMessage('Reloading the latest web deployment...');
                   } else if (result?.started) {
                     setUpdateStatus('complete');
                     setUpdateMessage('Update downloaded and verified. Restarting FocusToDoPro to finish update...');
-                  } else {
+                  } else if (result?.downloaded) {
                     setUpdateStatus('complete');
                     setUpdateMessage('Update downloaded and verified. Follow the on-screen installer to finish updating.');
+                  } else {
+                    throw Error('No installer was started.');
                   }
                 } catch (error) {
                   setUpdateStatus('error');
@@ -12817,7 +12328,7 @@ useEffect(() => {
               ) : (
                 <>
                   <Download className="w-4 h-4" />
-                  <span>Download & Install Update</span>
+                  <span>{availableUpdate.kind==='web'?'Reload to Update':availableUpdate.kind==='manual'?'Open Release Page':'Download & Install Update'}</span>
                 </>
               )}
             </button>

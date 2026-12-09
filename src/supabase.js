@@ -1,5 +1,7 @@
 
 import { createClient } from '@supabase/supabase-js';
+import {authCallback} from './authPolicy.js';
+export const initialAuthCallback=authCallback(window.location);
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 

@@ -115,6 +115,7 @@ public class AppUpdaterPlugin extends Plugin {
                         output.write(buffer, 0, count);
                         digest.update(buffer, 0, count);
                         downloaded += count;
+                        if (downloaded > 300L * 1024L * 1024L) throw new Exception("APK exceeds the 300 MB download limit.");
 
                         int progress = totalBytes > 0 ? (int) (downloaded * 100 / totalBytes) : 0;
                         if (progress != lastProgress || downloaded == totalBytes) {
@@ -139,6 +140,12 @@ public class AppUpdaterPlugin extends Plugin {
                     throw new Exception("APK security verification failed. Checksum mismatch.");
                 }
 
+                PackageInfo candidate = getContext().getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+                PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+                if (candidate == null || !getContext().getPackageName().equals(candidate.packageName) || candidate.versionCode <= installed.versionCode) {
+                    apkFile.delete();
+                    throw new Exception("APK package or version validation failed.");
+                }
                 Uri apkUri = FileProvider.getUriForFile(
                     getContext(),
                     getContext().getPackageName() + ".fileprovider",

@@ -110,3 +110,379 @@ code {
   background: var(--code-bg);
 }
 @import "tailwindcss";
+
+/* The fullscreen focus view owns its scrollable regions; keep the workspace behind it from scrolling. */
+html:has([data-focus-view="true"]),
+body:has([data-focus-view="true"]) {
+  overflow: hidden;
+}
+/* Workspace headings: override starter CSS and let labels use their natural width. */
+h1.workspace-view-title {
+  margin: 0;
+  color: #f4f4f5;
+  font-size: clamp(24px, 2.1vw, 32px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  flex: 0 0 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+/* Reserve a stable heading column so weekday changes never shift date navigation. */
+h1.workspace-view-title:not(.workspace-project-title) {
+  flex: 0 0 6.7em;
+  width: 6.7em;
+  max-width: 100%;
+}
+.workspace-header-controls {
+  flex: 1 1 440px;
+  max-width: 100%;
+}
+.workspace-header-efficiency {
+  flex: 1 1 260px;
+}
+.workspace-project-heading {
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+h1.workspace-project-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Navy interface palette */
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#121214]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#121215]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#141416]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#141417]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#141418]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: var(--ap-low); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#151518]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#161619]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#16161a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#18181b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#18181c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1a1a1e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1a1a1f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1b1b1f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: var(--ap-surface); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1c1c1f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1c1c20]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1c1c21]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1c1c22]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1d1d22]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1e1e23]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1e1e24]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#202024]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#202025]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#202026]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#202028]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#202124]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#222226]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#222227]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#222228]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#222229]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#232329]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#242428]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#242429]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#24242d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#25252b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#25252c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#252530]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#1e1e23]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover { background-color: var(--ap-control); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#261b1e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#26262a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#26262b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#28282f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#282830]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#28292d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2a2a2f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2a2a30]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2a2a32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2b2b33]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2c2c30]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2c2c31]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2c2d31]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2e2e38]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#2e3035]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#26262c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#26262e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#26272b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#27272e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#282830]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2a2a2f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2a2a32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2b2b32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2c2c32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2c2c34]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2d2d35]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#2e2e36]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#303039]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#30303a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover { background-color: var(--ap-hover); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#33333b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#34343b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#34343e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#36363d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#3c4043]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#46464f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#323238]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#34343c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:bg-[#35353d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover { background-color: var(--ap-high); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#141416]/90"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: rgba(16,25,44,0.9); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#161619]/95"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1b1b20]/95"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: rgba(21,33,59,0.95); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#252529]/70"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: rgba(32,43,68,0.7); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1c1c1e]/85"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: rgba(32,43,68,0.85); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#1e1e22]/90"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { background-color: rgba(32,43,68,0.9); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#222226]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#222228]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#242428]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#242429]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#24242a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#24242c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#252529]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#25252b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#25252d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#26262a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#26262c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#26262d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#26262e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#28282c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#28282e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#28282f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#292930]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#292932]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2a2a2f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2a2a30]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2a2a32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2a2a33]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2b2b34]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2c2c32]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2c2c34]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2c2c35]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2c2c36]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2c2c38]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2d2d36]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2e2e36]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2e2e38]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2f2f37]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2f2f38]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2f2f3a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#2f3136]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { border-color: var(--ap-border); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#30303a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#32323a]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#32323c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#34343b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#34343c]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#34343e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#34363b]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#36363e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#36363f]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#363642]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#383842]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#3c3c46]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#3c4043]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#3d3d47]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *),
+.ftd-shell[data-interface-theme="navy"] [class~="hover:border-[#36363e]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover,
+.ftd-shell[data-interface-theme="navy"] [class~="hover:border-[#42424d]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *):hover { border-color: var(--ap-border-strong); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#1c1c1f]/40"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *) { border-color: rgba(41,54,80,0.4); }
+ .ftd-shell[data-interface-theme="navy"] {
+  background: var(--ap-bg);
+  color: var(--ap-fg);
+}
+.ftd-shell[data-default-gradient="true"] {
+  background: radial-gradient(circle at top right, #7d43e81a, transparent 32rem),
+              radial-gradient(circle at bottom left, #ff6d591a, transparent 30rem), var(--ap-bg);
+}
+.ftd-shell[data-interface-theme="navy"] .ftd-workspace { background: transparent !important; }
+.ftd-shell[data-interface-theme="navy"] .ftd-sidebar, .ftd-shell[data-interface-theme="navy"] .ftd-topbar {
+  background: var(--ap-surface);
+  border-color: var(--ap-border);
+}
+.ftd-shell[data-interface-theme="navy"] .reminder-sheet, .ftd-shell[data-interface-theme="navy"] .reminder-clock-dialog { background: var(--ap-surface) !important; border-color: var(--ap-border); }
+
+
+/* Compact task row actions */
+.ftd-task-row { min-height: 48px; text-align: left; }
+.ftd-task-content { text-align: left; }
+.ftd-task-title { overflow-wrap: anywhere; line-height: 1.45; }
+.ftd-task-actions { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .ftd-task-row .ftd-task-actions { opacity: 0; pointer-events: none; }
+  .ftd-task-row:hover .ftd-task-actions,
+  .ftd-task-row:has(:focus-visible) .ftd-task-actions,
+  .ftd-task-row[data-menu-open="true"] .ftd-task-actions { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ftd-task-actions { transition: none; }
+}
+
+
+/* Interface appearance tokens */
+.ftd-shell[data-interface-theme="navy"] [class~="text-white"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-50"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-100"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-200"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-300"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-zinc-100"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-zinc-200"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-slate-100"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-slate-200"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { color: var(--ap-fg); }
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-400"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-500"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-gray-600"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-slate-400"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-slate-500"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-zinc-400"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="text-zinc-500"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { color: var(--ap-muted); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-black"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-gray-900"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-zinc-900"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { background-color: var(--ap-bg); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-gray-800"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="bg-zinc-800"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { background-color: var(--ap-surface); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-gray-700"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-gray-800"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-zinc-700"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *),
+.ftd-shell[data-interface-theme="navy"] [class~="border-zinc-800"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { border-color: var(--ap-border); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { background-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { border-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="ring-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { --tw-ring-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { color: var(--ap-on-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) [class~="text-white"] {color:var(--ap-on-accent)}
+.ftd-shell[data-interface-theme="navy"] [class~="focus:border-[#ef5350]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *):focus {border-color:var(--ap-accent)}
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { background-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { border-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="ring-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { --tw-ring-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { color: var(--ap-on-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) [class~="text-white"] {color:var(--ap-on-accent)}
+.ftd-shell[data-interface-theme="navy"] [class~="focus:border-[#f25551]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *):focus {border-color:var(--ap-accent)}
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { background-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="border-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { border-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="ring-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { --tw-ring-color: var(--ap-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) { color: var(--ap-on-accent); }
+.ftd-shell[data-interface-theme="navy"] [class~="bg-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *) [class~="text-white"] {color:var(--ap-on-accent)}
+.ftd-shell[data-interface-theme="navy"] [class~="focus:border-[#f44336]"]:not([data-focus-view], [data-focus-view] *, [data-interstellar-focus], [data-interstellar-focus] *, .ap-mini, .ap-mini *):focus {border-color:var(--ap-accent)}
+.ftd-shell[data-color-mode="light"]{color-scheme:light}
+.ftd-shell[data-color-mode="dark"]{color-scheme:dark}
+.ftd-shell{--heading:var(--ap-font);font-family:var(--ap-font)!important;color:var(--ap-fg)}
+.ftd-shell h1.workspace-view-title{color:var(--ap-fg);font-family:var(--ap-font)}
+.ftd-shell :is(h1,h2,h3,h4):not([data-focus-view] *,[data-interstellar-focus] *){font-family:var(--ap-font)}
+.ftd-shell :is(input,textarea,select):not([data-focus-view] *,[data-interstellar-focus] *){font-family:var(--ap-font);accent-color:var(--ap-accent)}
+.ftd-shell :is(input,textarea)::placeholder{color:var(--ap-subtle)}
+.ftd-shell[data-color-mode="light"] :is(button,a):hover:not([data-focus-view] *,[data-interstellar-focus] *){color:var(--ap-fg)}
+.ftd-shell[data-color-mode="light"] [class~="hover:bg-white/10"]:hover,.ftd-shell[data-color-mode="light"] [class~="hover:bg-white/5"]:hover{background-color:var(--ap-hover)}
+.ftd-shell[data-color-mode="light"] [class~="border-white/10"],.ftd-shell[data-color-mode="light"] [class~="border-white/25"]{border-color:var(--ap-border-strong)}
+.ftd-shell[data-color-mode="light"] :is([class~="text-[#ef5350]"],[class~="text-[#f25551]"]):not([data-focus-view] *,[data-interstellar-focus] *){color:var(--ap-accent)}
+.ftd-shell .ph-page{background:var(--ap-bg);color:var(--ap-fg)}
+.ftd-shell .ph-header,.ftd-shell .ph-stat,.ftd-shell .ph-task{background:var(--ap-surface);border-color:var(--ap-border)}
+.ftd-shell .ph-header button{background:var(--ap-control);color:var(--ap-fg);border-color:var(--ap-border)}
+.ftd-shell .ph-body :is(h2,h3,strong),.ftd-shell .ph-task-grid span{color:var(--ap-fg)}
+.ftd-shell .ph-body :is(small,p),.ftd-shell .ph-stat>span,.ftd-shell .ph-section-title>span,.ftd-shell .ph-kicker,.ftd-shell .ph-lock,.ftd-shell .ph-empty{color:var(--ap-muted)}
+.ftd-shell .ph-task details,.ftd-shell .ph-session-list>div{border-color:var(--ap-border);color:var(--ap-muted)}
+.ftd-shell .reminder-clock-dialog{color:var(--ap-fg)}
+.ftd-shell .reminder-clock-fields :is(button,input){background:var(--ap-control);color:var(--ap-fg)}
+.ftd-shell .reminder-clock-fields button[aria-pressed=true],.ftd-shell .reminder-clock-fields input:focus{border-color:var(--ap-accent);color:var(--ap-accent)}
+/* Workspace font scaling without changing the login page. */
+html:has(.ftd-shell){font-size:calc(18px * var(--root-ap-scale,1))}
+#root:has(.ftd-shell){width:100%;max-width:100%;border:0;margin:0;text-align:left}
+.ftd-shell{width:100%;max-width:100%}
+@media(max-width:1024px){html:has(.ftd-shell){font-size:calc(16px * var(--root-ap-scale,1))}}
+
+/* Animate sidebar geometry only; palette updates must be immediate. */
+.ftd-shell .ftd-sidebar { transition-property: width, border-width !important; color: var(--ap-fg); }
+
+
+
+/* Mobile workspace layout */
+.ftd-mobile-scrim {display:none}
+.ftd-workspace {min-width:0}
+@media (max-width:899px) {
+ .ftd-main-split .ftd-sidebar {position:absolute;inset:0 auto 0 0;z-index:45;max-width:min(290px,86vw);width:min(290px,86vw);transform:translateX(-105%);visibility:hidden;transition:transform .18s ease,visibility .18s!important;box-shadow:10px 0 28px #0004}
+ .ftd-main-split .ftd-sidebar[data-sidebar-open=true] {transform:translateX(0);visibility:visible}
+ .ftd-mobile-scrim {display:block;position:absolute;inset:0;z-index:44;background:#0008;border:0;padding:0}
+ .ftd-sidebar button[aria-label^="Project options:"] {opacity:1}
+ .ftd-workspace .workspace-view-title {width:auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .ftd-settings-layout {flex-direction:column}
+ .ftd-settings-tabs {width:100%;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;gap:5px;padding:8px;flex:none;border-right:0;border-bottom:1px solid var(--ap-border);scrollbar-width:thin}
+ .ftd-settings-tabs>button {width:auto;flex:0 0 auto;white-space:nowrap;margin:0;padding:10px}
+ .ftd-settings-content {padding:16px}
+}
+@media (max-width:767px) {
+ .ftd-shell {height:100dvh;width:100%;--mobile-nav-height:calc(64px + env(safe-area-inset-bottom,0px))}
+ .ftd-topbar {height:auto;min-height:90px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 6px;padding:6px 8px;align-items:center}
+ .ftd-topbar>div:first-child {gap:2px;min-width:0}
+ .ftd-topbar>div:first-child>button {min-width:36px;min-height:36px}
+ .ftd-topbar>div:first-child>svg {width:19px;flex:none}
+ .ftd-top-search {grid-column:1/-1;grid-row:2;max-width:none;width:100%;margin:0;min-width:0}
+ .ftd-top-search input {min-height:38px;font-size:13px}
+ .ftd-top-actions {grid-column:2;grid-row:1;justify-content:flex-end;gap:2px;min-width:0}
+ .ftd-top-actions>button {min-width:34px;min-height:36px;padding:5px;margin:0;flex-shrink:0;justify-content:center}
+ .ftd-top-actions>button[title="Learning Streak & Daily Medal Achievements"]>span:last-child {display:none}
+ .ftd-top-actions>button[title="Learning Streak & Daily Medal Achievements"] {border:0;background:transparent}
+ .ftd-main-split {padding-bottom:var(--mobile-nav-height)}
+ .ftd-main-split .ftd-sidebar,.ftd-mobile-scrim {bottom:var(--mobile-nav-height)}
+ .ftd-mobile-nav {height:var(--mobile-nav-height);padding-bottom:calc(6px + env(safe-area-inset-bottom,0px));background:var(--ap-surface);border-color:var(--ap-border)}
+ .ftd-mobile-nav>button {min-height:46px}
+ .ftd-workspace>div {min-width:0}
+ .ftd-workspace>div:has(.ftd-add-task) {padding:16px 10px 100px}
+ .ftd-add-task form {padding:10px;gap:8px}
+ .ftd-add-task form>input[type=text] {min-width:0;flex:1 1 calc(100% - 48px);font-size:16px;min-height:40px}
+ .ftd-add-task form>select {max-width:100%;min-height:36px}
+ .ftd-add-task form button {min-height:32px}
+ .ftd-add-task form>div {flex-wrap:wrap;min-width:0;max-width:100%}
+ .ftd-add-task>div[class~="absolute"] {max-width:100%;max-height:60dvh;overflow:auto}
+ .ftd-mini-player {bottom:8px;width:max-content;max-width:calc(100% - 16px)}
+ .ftd-mini-player>div {gap:8px;padding:7px 10px;max-width:100%}
+ .ftd-mini-player>div>span {min-width:0}
+ .ftd-mini-player button {min-width:40px;min-height:40px}
+ .ftd-task-row {padding:8px;gap:6px;min-height:54px;flex-wrap:wrap}
+ .ftd-task-actions {opacity:1!important;pointer-events:auto!important;gap:2px}
+ .ftd-task-actions button {min-width:36px;min-height:36px}
+ .ftd-task-row button[title="Start Pomodoro for this task"] {min-width:36px;min-height:36px}
+ .ftd-task-content {min-width:0;flex:1 1 90px}
+ .ftd-task-title {font-size:13px}
+ [data-settings-page] {padding:0!important}
+ [data-settings-page]>div {height:100dvh!important;max-height:100dvh;border-radius:0}
+ .ftd-settings-content .ap-row {gap:8px}
+ .ftd-settings-content .ap-modes {max-width:100%;gap:4px}
+ .ftd-settings-content .ap-mini {width:55px}
+ .ftd-settings-content .ap-theme-tools {flex-wrap:wrap}
+ .ftd-settings-content .ap-control {min-width:0;max-width:100%}
+ .ftd-settings-content .ap-bottom {flex-wrap:wrap}
+ [data-reports-page]>div:nth-child(2) {padding:12px;min-width:0;overflow-x:hidden}
+ .ftd-report-kpis {gap:8px}
+ .ftd-report-kpis>div {padding:10px;min-width:0;overflow-wrap:anywhere}
+ .ftd-report-kpis>div .text-2xl {font-size:20px}
+ .ftd-focus-stage {padding:10px;gap:8px}
+ .ftd-focus-dial {width:min(288px,calc(100vw - 30px));height:auto;aspect-ratio:1}
+ .ftd-focus-tools {gap:24px}
+ .ftd-focus-tools button {min-width:48px;min-height:44px}
+ .ftd-focus-stage button {touch-action:manipulation}
+ .ftd-focus-drawer {max-height:38dvh;padding:10px}
+ .interstellar-controls button {width:44px;height:44px}
+ .ph-header {padding:10px 8px}
+ .ph-body {padding:14px 10px 28px}
+ [data-task-detail-page] button {touch-action:manipulation}
+ .ftd-shell .ftd-task-row:has([data-menu-open=true]) {z-index:5}
+}
+@media (max-width:360px) {
+ .ftd-top-actions {gap:0}
+ .ftd-top-actions>button {min-width:32px;padding:4px}
+ .ftd-topbar {padding-inline:5px}
+ .ftd-focus-tools {gap:15px}
+ .ftd-settings-content {padding:12px}
+ .ftd-report-kpis>div {padding:8px}
+}
+
+/* Preserve readable time labels and chart alignment on small screens. */
+.ftd-timeline-scroll {min-width:0;max-width:100%;overflow-x:auto}
+.ftd-timeline-content {min-width:0}
+@media(max-width:767px){
+ .ftd-timeline-content {min-width:560px}
+ .ftd-timeline-scroll {scrollbar-width:thin;overscroll-behavior-x:contain}
+ [data-reports-page] .grid>div {min-width:0}
+ .ftd-add-task form>button:first-child {min-width:40px;min-height:40px}
+ .ftd-add-task form>input[type=text] {flex-basis:calc(100% - 52px)}
+ .ftd-main-split .ftd-sidebar [aria-label^="Project options:"] {min-width:32px;min-height:32px}
+ .ftd-top-actions>button {touch-action:manipulation}
+}

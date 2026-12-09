@@ -1,7 +1,8 @@
-﻿const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+  openWebAuth: () => ipcRenderer.invoke('open-web-auth'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   downloadAndInstallUpdate: () => ipcRenderer.invoke('download-and-install-update'),
   onUpdateDownloadProgress: (callback) => {

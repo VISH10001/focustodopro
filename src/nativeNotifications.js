@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const NotificationScheduler = registerPlugin('NotificationScheduler');
+export const usesNativeReminders = () => Capacitor.isNativePlatform();
 
 export async function checkNotificationPermission() {
   if (Capacitor.isNativePlatform()) {
@@ -15,7 +16,7 @@ export async function checkNotificationPermission() {
   if (typeof window !== 'undefined' && 'Notification' in window) {
     return Notification.permission === 'granted';
   }
-  return true;
+  return false;
 }
 
 export async function requestNotificationPermission() {
@@ -36,7 +37,7 @@ export async function requestNotificationPermission() {
       return false;
     }
   }
-  return true;
+  return false;
 }
 
 export async function testNativeNotification() {
@@ -54,61 +55,13 @@ export async function testNativeNotification() {
   }
 }
 
-export async function syncNativeReminders(tasks = [], projects = []) {
-  if (!Capacitor.isNativePlatform()) return;
-
-  const reminders = [];
-
-  // Active task reminders
-  for (const t of tasks) {
-    if (
-      !t.completed &&
-      t.reminderType &&
-      t.reminderType !== 'none' &&
-      t.reminderTime
-    ) {
-      reminders.push({
-        id: String(t.id),
-        title: 'Task Reminder',
-        body: `${t.title} is due at ${t.reminderTime}.`,
-        time: t.reminderTime,
-        schedule: t.reminderSchedule || 'always',
-        weekdays: Array.isArray(t.reminderWeekdays) ? t.reminderWeekdays : [],
-        date: t.reminderDate || t.dueDate || '',
-        isAlarm: t.reminderType === 'alarm' || Boolean(t.reminderAlarm),
-        type: 'task',
-      });
-    }
-  }
-
-  // Active project reminders
-  for (const p of projects) {
-    if (
-      !p.archived &&
-      !p.inactive &&
-      p.reminderType &&
-      p.reminderType !== 'none' &&
-      p.reminderTime
-    ) {
-      const isDateSchedule = p.reminderSchedule === 'date' || Boolean(p.startDate);
-      const scheduledDate = p.reminderDate || p.startDate || '';
-      reminders.push({
-        id: String(p.id),
-        title: 'Project Reminder',
-        body: `${isDateSchedule ? 'Scheduled Project' : "Today's Project"}: ${p.name}. Don't forget to work on this project today.`,
-        time: p.reminderTime,
-        schedule: p.reminderSchedule || (p.startDate ? 'date' : 'always'),
-        weekdays: Array.isArray(p.reminderWeekdays) ? p.reminderWeekdays : [],
-        date: scheduledDate,
-        isAlarm: p.reminderType === 'alarm',
-        type: 'project',
-      });
-    }
-  }
-
-  try {
-    await NotificationScheduler.syncAllReminders({ reminders });
-  } catch (err) {
-    console.warn('syncNativeReminders error:', err);
-  }
+let pendingNativeSync = Promise.resolve();
+export function syncNativeReminders(reminders = []) {
+  if (!usesNativeReminders()) return Promise.resolve(false);
+  const next = pendingNativeSync.catch(() => {}).then(async () => {
+    const result = await NotificationScheduler.syncAllReminders({ reminders });
+    return result?.success === true && Number(result.scheduledCount) === reminders.length;
+  });
+  pendingNativeSync = next;
+  return next;
 }
