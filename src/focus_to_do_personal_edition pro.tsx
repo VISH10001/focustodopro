@@ -21,6 +21,7 @@ import {
   Archive, RotateCcw
 } from 'lucide-react';
 import { WeekdaySelector } from './components/WeekdaySelector';
+import { CalendarDatePicker } from './components/CalendarDatePicker';
 
 // ============================================================================
 // 1. WEB AUDIO API SOUND & WHITE NOISE ENGINE (Zero External Audio Dependencies)
@@ -9840,13 +9841,12 @@ useEffect(() => {
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="block text-[11px] text-gray-400">
+                <div className="block text-[11px] text-gray-400">
                   Start Date
-                  <input
-                    type="date"
+                  <CalendarDatePicker
+                    ariaLabel="Start Date"
                     value={editingProject ? (editingProject.startDate || '') : newProjectStartDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       if (editingProject) {
                         setEditingProject({
                           ...editingProject,
@@ -9864,7 +9864,7 @@ useEffect(() => {
                     }}
                     className="mt-1 w-full rounded-lg border border-[#34343c] bg-[#18181c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#ef5350]"
                   />
-                </label>
+                </div>
 
                 <div>
                   <span className="block text-[11px] text-gray-400">Start Time</span>
@@ -10082,15 +10082,15 @@ useEffect(() => {
               {/* SPECIFIC CALENDAR DATE REMINDER */}
               {reminderTarget?.reminderSchedule === 'date' && (
                 <div className="pt-1 space-y-2 border-t border-[#25252b]">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300">
+                  <div className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300">
                     Reminder Date
-                    <input
-                      type="date"
+                    <CalendarDatePicker
+                      ariaLabel="Reminder Date"
                       value={reminderTarget.reminderDate || ''}
-                      onChange={(event) => updateReminderTarget({ reminderDate: event.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ef5350]"
+                      onChange={(val) => updateReminderTarget({ reminderDate: val })}
+                      className="mt-1.5 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs font-normal normal-case tracking-normal text-white outline-none focus:border-[#ef5350]"
                     />
-                  </label>
+                  </div>
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
@@ -10411,22 +10411,22 @@ useEffect(() => {
             </div>
 
             <div className="space-y-3">
-              <label className="block text-xs text-gray-300">
+              <div className="block text-xs text-gray-300">
                 <span className="font-semibold text-gray-200">Start Date</span>
-                <input
-                  type="date"
+                <CalendarDatePicker
+                  ariaLabel="Start Date"
                   value={schedulingProject.startDate || schedulingProject.reminderDate || todayStr}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     setSchedulingProject({
                       ...schedulingProject,
-                      startDate: e.target.value,
-                      reminderDate: e.target.value,
+                      startDate: val,
+                      reminderDate: val,
                       reminderSchedule: 'date',
                     });
                   }}
                   className="mt-1 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ef5350]"
                 />
-              </label>
+              </div>
 
               <div>
                 <span className="block text-xs font-semibold text-gray-200 mb-1">Start Time</span>
