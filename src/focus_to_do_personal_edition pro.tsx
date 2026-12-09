@@ -2459,6 +2459,8 @@ useEffect(() => {
         : '';
 
     const hasReminder = newTaskReminderType !== 'none' && Boolean(newTaskReminderTime);
+    const pinReminderToDueDate =
+      hasReminder && newTaskDue === 'week' && Boolean(dueDate) && newTaskReminderSchedule === 'always';
 
     const newTask = {
       id: `t-${Date.now()}`,
@@ -2472,9 +2474,9 @@ useEffect(() => {
       dueDate,
       completedDate: null,
       reminderType: newTaskReminderType,
-      reminderSchedule: newTaskReminderSchedule,
+      reminderSchedule: pinReminderToDueDate ? 'date' : newTaskReminderSchedule,
       reminderWeekdays: newTaskReminderWeekdays,
-      reminderDate: newTaskReminderDate,
+      reminderDate: pinReminderToDueDate ? dueDate : newTaskReminderDate,
       reminderTime: hasReminder ? newTaskReminderTime : '',
       reminderAlarm: newTaskReminderType === 'alarm' || newTaskReminderAlarm,
     };
