@@ -26,7 +26,7 @@ const withTimeout = (promise, ms, timeoutMessage) => {
 
 export default function AuthGate({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [loading, setLoading] = useState(Boolean(isSupabaseConfigured && supabase));
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -61,7 +61,6 @@ export default function AuthGate({ children }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setLoading(false);
       return undefined;
     }
 

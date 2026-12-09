@@ -21,6 +21,7 @@ import {
   Archive, RotateCcw
 } from 'lucide-react';
 import { WeekdaySelector } from './components/WeekdaySelector';
+import { CalendarDatePicker } from './components/CalendarDatePicker';
 
 // ============================================================================
 // 1. WEB AUDIO API SOUND & WHITE NOISE ENGINE (Zero External Audio Dependencies)
@@ -387,6 +388,37 @@ const formatTimerDisplay = (totalSeconds) => {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const formatFullDate = (dateStr) => {
+  if (!dateStr) return '';
+  const dt = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return String(dateStr);
+  return dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+const getCreatedDateStr = (item) => {
+  if (item?.createdAt) return String(item.createdAt).slice(0, 10);
+  const ms = Number(String(item?.id || '').split('-')[1]);
+  if (!Number.isFinite(ms) || ms < 1e12) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const format12Hour = (timeStr) => {
+  if (!timeStr) return '';
+  const [hStr, mStr = '0'] = String(timeStr).split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return String(timeStr);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
 };
 
 const TomatoIcon = ({ filled = true, size = 12 }) => (
@@ -862,7 +894,16 @@ export default function App({ user, onLogout }) {
   const newTaskPomodoros = currentDraft.pomodoros;
   const setNewTaskPomodoros = (val) => updateCurrentDraft({ pomodoros: val });
   const newTaskDue = currentDraft.due;
-  const setNewTaskDue = (val) => updateCurrentDraft({ due: val });
+  const setNewTaskDue = (val) =>
+    updateCurrentDraft({
+      due: val,
+      ...(val !== 'week' &&
+      currentDraft.due === 'week' &&
+      currentDraft.reminderSchedule === 'date' &&
+      currentDraft.reminderDate === currentDraft.customDate
+        ? { reminderSchedule: 'always', reminderDate: '' }
+        : {}),
+    });
   const newTaskProjectId = currentDraft.projectId;
   const setNewTaskProjectId = (val) => updateCurrentDraft({ projectId: val });
   const newTaskCustomDate = currentDraft.customDate;
@@ -881,13 +922,14 @@ export default function App({ user, onLogout }) {
   const setNewTaskReminderAlarm = (val) => updateCurrentDraft({ reminderAlarm: val });
 
   const [assignNewProjectToTask, setAssignNewProjectToTask] = useState(false);
-  const [taskbarPopoverMode, setTaskbarPopoverMode] = useState(null); // null | 'todayClock' | 'thisWeek' | 'calendar'
+  const [taskbarPopoverMode, setTaskbarPopoverMode] = useState(null); // null | 'todayClock' | 'thisWeek' | 'weekClock' | 'calendar'
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
   const [reminderModalContext, setReminderModalContext] = useState('task');
   const [isTimeClockPickerOpen, setIsTimeClockPickerOpen] = useState(false);
   const [timePickerMode, setTimePickerMode] = useState('hours'); // 'hours' | 'minutes'
   const [isProjectScheduleModalOpen, setIsProjectScheduleModalOpen] = useState(false);
   const [schedulingProject, setSchedulingProject] = useState(null);
+  const [infoProjectId, setInfoProjectId] = useState(null);
   const [swipeTransitionDirection, setSwipeTransitionDirection] = useState(null);
   const [tempReminderHour, setTempReminderHour] = useState('12');
   const [tempReminderMinute, setTempReminderMinute] = useState('00');
@@ -1117,6 +1159,7 @@ useEffect(() => {
   const [goalCalendarYear, setGoalCalendarYear] = useState(() => new Date().getFullYear());
   const [goalCalendarMonth, setGoalCalendarMonth] = useState(() => new Date().getMonth());
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
+  const [goalAnchorRect, setGoalAnchorRect] = useState(null);
   const [tempGoalHours, setTempGoalHours] = useState(settings.dailyGoalHours);
   const [focusChartTab, setFocusChartTab] = useState('Daily');
   const [focusChartPage, setFocusChartPage] = useState(0);
@@ -2554,6 +2597,7 @@ useEffect(() => {
       color: newProjectColor,
       parentId: newProjectParentId || null,
       completed: false,
+      createdAt: new Date().toISOString(),
       startDate: newProjectStartDate || '',
       startTime: newProjectStartTime || '',
       reminderTime: newProjectStartTime || (newProjectReminderType !== 'none' ? newProjectReminderTime : ''),
@@ -7701,6 +7745,17 @@ useEffect(() => {
                                     <Calendar className="w-3.5 h-3.5 text-amber-400" />
                                     <span>{proj.startDate ? 'Edit Schedule' : 'Schedule Project'}</span>
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setProjectMenuId(null);
+                                      setInfoProjectId(proj.id);
+                                    }}
+                                    className="w-full text-left px-3.5 py-2 text-gray-200 hover:bg-white/10 flex items-center gap-2 transition"
+                                  >
+                                    <Info className="w-3.5 h-3.5 text-sky-400" />
+                                    <span>Project Info</span>
+                                  </button>
                                   <div className="my-1 border-t border-[#32323a]" />
                                   <button
                                     type="button"
@@ -7850,64 +7905,6 @@ useEffect(() => {
                   )}
                 </div>
               )}
-
-              {/* Quick Glance stats widget to remove empty void & enhance productivity */}
-              <div className="mt-4 pt-3 border-t border-[#222228] px-2.5 space-y-3">
-                <div className="text-[10px] font-semibold text-gray-400 tracking-wider uppercase flex items-center justify-between">
-                  <span>Focus Glance</span>
-                  <span className="text-[10px] font-normal text-gray-500">Today</span>
-                </div>
-
-                {/* Today focus progress */}
-                <div className="p-2.5 rounded-xl bg-[#1b1b20] border border-[#272730] space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-gray-300">Daily Target</span>
-                    <span className="text-white font-medium">
-                      {formatHoursMins(workspaceStats.todayFocusMins).text} / {activeTabGoalHours}h
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full bg-[#272730] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#ef5350] to-[#f87171] rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, Math.round((workspaceStats.todayFocusMins / (activeTabGoalHours * 60 || 1)) * 100))}%`
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-gray-400 pt-0.5">
-                    <span>{tasks.filter((t) => !t.completed).length} pending tasks</span>
-                    <span>{projects.filter((p) => !p.parentId && !p.archived).length} projects</span>
-                  </div>
-                </div>
-
-                {/* Upcoming Scheduled Projects */}
-                {(() => {
-                  const scheduledProjects = projects.filter(
-                    (p) => !p.archived && (p.startDate || p.reminderSchedule === 'date')
-                  );
-                  if (scheduledProjects.length === 0) return null;
-                  return (
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] text-gray-400 font-medium">Upcoming Schedules</span>
-                      {scheduledProjects.slice(0, 3).map((sp) => (
-                        <div
-                          key={sp.id}
-                          onClick={() => setActiveFilter(sp.id)}
-                          className="px-2 py-1.5 rounded-lg bg-[#18181d] border border-[#26262e] text-[11px] flex items-center justify-between cursor-pointer hover:border-gray-600 transition"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: sp.color }} />
-                            <span className="text-gray-200 truncate">{sp.name}</span>
-                          </div>
-                          <span className="text-[10px] text-amber-400/90 shrink-0 font-medium ml-1">
-                            {formatShortDateLabel(sp.startDate || sp.reminderDate)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
             </div>
 
           {/* Sidebar Footer: + Add Project, Tag, Folder */}
@@ -8233,7 +8230,8 @@ useEffect(() => {
                       {(activeFilter === 'today' || activeFilter.startsWith('proj-')) && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            setGoalAnchorRect(e.currentTarget.getBoundingClientRect());
                             setTempGoalHours(activeTabGoalHours);
                             setIsGoalModalOpen(true);
                           }}
@@ -8288,6 +8286,15 @@ useEffect(() => {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInfoProjectId(currentProject?.id)}
+                        className="px-3 py-1.5 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-[#2f2f3a] text-xs font-medium text-gray-200 hover:text-white flex items-center gap-1.5 transition shadow-xs"
+                        title="Project Info"
+                      >
+                        <Info className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Info</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -8968,10 +8975,10 @@ useEffect(() => {
                       <Calendar className="w-3.5 h-3.5 text-purple-400" />
                       <span>
                         {newTaskDue === 'week' && newTaskCustomDate
-                          ? new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
+                          ? `${new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
                               'en-US',
                               { day: 'numeric', weekday: 'long' }
-                            )
+                            )}${newTaskReminderTime ? ` • ${format12Hour(newTaskReminderTime)}` : ''}`
                           : 'This Week'}
                       </span>
                     </button>
@@ -9019,10 +9026,10 @@ useEffect(() => {
                       >
                         <span>
                           {newTaskDue === 'week' && newTaskCustomDate
-                            ? new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
+                            ? `${new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
                                 'en-US',
                                 { day: 'numeric', weekday: 'long' }
-                              )
+                              )}${newTaskReminderTime ? ` • ${format12Hour(newTaskReminderTime)}` : ''}`
                             : 'This Week'}
                         </span>
                       </button>
@@ -9054,7 +9061,7 @@ useEffect(() => {
                 </form>
 
                 {/* POPOVER 1: TODAY / TOMORROW CLOCK TIME, REMINDER & ALARM */}
-                {taskbarPopoverMode === 'todayClock' && (
+                {(taskbarPopoverMode === 'todayClock' || taskbarPopoverMode === 'weekClock') && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#1e1e23] border border-[#34343e] p-4 shadow-2xl z-40 space-y-3.5"
@@ -9062,7 +9069,11 @@ useEffect(() => {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-[#ef5350]" />
-                        {isTomorrowTab ? 'Tomorrow Time & Alarm' : 'Today Time & Alarm'}
+                        {taskbarPopoverMode === 'weekClock' && newTaskCustomDate
+                          ? `${formatFullDate(newTaskCustomDate)} Time & Alarm`
+                          : isTomorrowTab
+                          ? 'Tomorrow Time & Alarm'
+                          : 'Today Time & Alarm'}
                       </span>
                       <button
                         type="button"
@@ -9166,9 +9177,13 @@ useEffect(() => {
                             key={ymd}
                             type="button"
                             onClick={() => {
-                              setNewTaskDue('week');
-                              setNewTaskCustomDate(ymd);
-                              setTaskbarPopoverMode(null);
+                              updateCurrentDraft({
+                                due: 'week',
+                                customDate: ymd,
+                                reminderSchedule: 'date',
+                                reminderDate: ymd,
+                              });
+                              setTaskbarPopoverMode('weekClock');
                             }}
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
                               isSelected
@@ -9858,13 +9873,12 @@ useEffect(() => {
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="block text-[11px] text-gray-400">
+                <div className="block text-[11px] text-gray-400">
                   Start Date
-                  <input
-                    type="date"
+                  <CalendarDatePicker
+                    ariaLabel="Start Date"
                     value={editingProject ? (editingProject.startDate || '') : newProjectStartDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       if (editingProject) {
                         setEditingProject({
                           ...editingProject,
@@ -9882,7 +9896,7 @@ useEffect(() => {
                     }}
                     className="mt-1 w-full rounded-lg border border-[#34343c] bg-[#18181c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#ef5350]"
                   />
-                </label>
+                </div>
 
                 <div>
                   <span className="block text-[11px] text-gray-400">Start Time</span>
@@ -10100,15 +10114,15 @@ useEffect(() => {
               {/* SPECIFIC CALENDAR DATE REMINDER */}
               {reminderTarget?.reminderSchedule === 'date' && (
                 <div className="pt-1 space-y-2 border-t border-[#25252b]">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300">
+                  <div className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300">
                     Reminder Date
-                    <input
-                      type="date"
+                    <CalendarDatePicker
+                      ariaLabel="Reminder Date"
                       value={reminderTarget.reminderDate || ''}
-                      onChange={(event) => updateReminderTarget({ reminderDate: event.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ef5350]"
+                      onChange={(val) => updateReminderTarget({ reminderDate: val })}
+                      className="mt-1.5 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs font-normal normal-case tracking-normal text-white outline-none focus:border-[#ef5350]"
                     />
-                  </label>
+                  </div>
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
@@ -10182,7 +10196,7 @@ useEffect(() => {
       {isTimeClockPickerOpen && (
         <div
           onClick={() => setIsTimeClockPickerOpen(false)}
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
+          className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -10402,6 +10416,169 @@ useEffect(() => {
       )}
 
       {/* ==================================================================== */}
+      {/* READ-ONLY PROJECT INFO MODAL                                         */}
+      {/* ==================================================================== */}
+      {infoProjectId && (() => {
+        const infoProject = projects.find((p) => p.id === infoProjectId);
+        if (!infoProject) return null;
+        const subProjects = projects.filter((p) => p.parentId === infoProject.id);
+        const projectIds = new Set([infoProject.id, ...subProjects.map((p) => p.id)]);
+        const projectTasks = tasks
+          .filter((t) => projectIds.has(t.projectId))
+          .map((t) => ({ ...t, createdStr: getCreatedDateStr(t) }))
+          .sort((a, b) => (b.createdStr || '').localeCompare(a.createdStr || ''));
+        const completedCount = projectTasks.filter((t) => t.completed).length;
+        const focusMins = sessions
+          .filter((s) => projectIds.has(s.projectId))
+          .reduce((sum, s) => sum + (Number(s.durationMins) || 0), 0);
+        const pomodorosDone = projectTasks.reduce(
+          (sum, t) => sum + (Number(t.completedPomodoros) || 0),
+          0
+        );
+        const createdStr = getCreatedDateStr(infoProject);
+        const statusLabel = infoProject.archived
+          ? 'Archived'
+          : infoProject.completed
+          ? 'Completed'
+          : infoProject.inactive
+          ? 'Inactive'
+          : 'Active';
+        const parentProject = infoProject.parentId
+          ? projects.find((p) => p.id === infoProject.parentId)
+          : null;
+        const stats = [
+          { label: 'Total Tasks', value: projectTasks.length, color: 'text-white' },
+          { label: 'Completed', value: completedCount, color: 'text-emerald-400' },
+          { label: 'Not Completed', value: projectTasks.length - completedCount, color: 'text-amber-400' },
+          { label: 'Focus Time', value: formatHoursMins(focusMins).text, color: 'text-[#ef5350]' },
+        ];
+        return (
+          <div
+            onClick={() => setInfoProjectId(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
+          >
+            <div
+              role="dialog"
+              aria-label="Project Info"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[85vh] flex flex-col rounded-3xl bg-[#18181c] border border-[#2e2e38] p-5 sm:p-6 shadow-2xl space-y-4 max-sm:rounded-b-none"
+            >
+              <div className="flex items-center justify-between border-b border-[#26262e] pb-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full shrink-0"
+                    style={{ backgroundColor: infoProject.color }}
+                  />
+                  <h3 className="text-sm font-bold text-white truncate">{infoProject.name}</h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10px] font-semibold tracking-wider text-sky-400 uppercase">
+                    Project Info
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInfoProjectId(null)}
+                    aria-label="Close"
+                    className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                <div className="text-gray-400">Created</div>
+                <div className="text-white text-right">{createdStr ? formatFullDate(createdStr) : 'Unknown'}</div>
+                <div className="text-gray-400">Status</div>
+                <div className="text-white text-right">{statusLabel}</div>
+                {parentProject && (
+                  <>
+                    <div className="text-gray-400">Parent Project</div>
+                    <div className="text-white text-right truncate">{parentProject.name}</div>
+                  </>
+                )}
+                {infoProject.startDate && (
+                  <>
+                    <div className="text-gray-400">Scheduled Start</div>
+                    <div className="text-white text-right">
+                      {formatFullDate(infoProject.startDate)}
+                      {infoProject.startTime ? ` at ${format12Hour(infoProject.startTime)}` : ''}
+                    </div>
+                  </>
+                )}
+                {subProjects.length > 0 && (
+                  <>
+                    <div className="text-gray-400">Sub-Projects</div>
+                    <div className="text-white text-right">{subProjects.length}</div>
+                  </>
+                )}
+                <div className="text-gray-400">Pomodoros Done</div>
+                <div className="text-white text-right">{pomodorosDone}</div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                {stats.map((st) => (
+                  <div
+                    key={st.label}
+                    className="p-2 rounded-xl bg-[#1f1f25] border border-[#2a2a33] text-center"
+                  >
+                    <div className={`text-sm font-bold ${st.color}`}>{st.value}</div>
+                    <div className="text-[9px] text-gray-400 mt-0.5 leading-tight">{st.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex-1 min-h-0 flex flex-col space-y-2">
+                <span className="text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
+                  Task History
+                </span>
+                {projectTasks.length === 0 ? (
+                  <div className="text-[11px] text-gray-500 py-3 text-center">No tasks in this project yet.</div>
+                ) : (
+                  <div className="overflow-y-auto space-y-1.5 pr-1">
+                    {projectTasks.map((t) => {
+                      const subName =
+                        t.projectId !== infoProject.id
+                          ? subProjects.find((p) => p.id === t.projectId)?.name
+                          : null;
+                      return (
+                        <div
+                          key={t.id}
+                          className="px-2.5 py-2 rounded-lg bg-[#1d1d22] border border-[#28282f] text-[11px]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className={`min-w-0 break-words ${t.completed ? 'text-gray-400 line-through' : 'text-gray-100'}`}>
+                              {t.title}
+                            </span>
+                            <span
+                              className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                t.completed
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-amber-500/15 text-amber-400'
+                              }`}
+                            >
+                              {t.completed ? 'Completed' : 'Not Completed'}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-gray-500">
+                            <span>Created: {t.createdStr ? formatFullDate(t.createdStr) : 'Unknown'}</span>
+                            {t.completed && t.completedDate && (
+                              <span>Completed: {formatFullDate(t.completedDate)}</span>
+                            )}
+                            {subName && <span>Sub-project: {subName}</span>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ==================================================================== */}
       {/* DEDICATED PROJECT START SCHEDULING MODAL (CALENDAR DATE & TIME)      */}
       {/* ==================================================================== */}
       {isProjectScheduleModalOpen && schedulingProject && (
@@ -10429,22 +10606,22 @@ useEffect(() => {
             </div>
 
             <div className="space-y-3">
-              <label className="block text-xs text-gray-300">
+              <div className="block text-xs text-gray-300">
                 <span className="font-semibold text-gray-200">Start Date</span>
-                <input
-                  type="date"
+                <CalendarDatePicker
+                  ariaLabel="Start Date"
                   value={schedulingProject.startDate || schedulingProject.reminderDate || todayStr}
-                  onChange={(e) => {
+                  onChange={(val) => {
                     setSchedulingProject({
                       ...schedulingProject,
-                      startDate: e.target.value,
-                      reminderDate: e.target.value,
+                      startDate: val,
+                      reminderDate: val,
                       reminderSchedule: 'date',
                     });
                   }}
                   className="mt-1 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ef5350]"
                 />
-              </label>
+              </div>
 
               <div>
                 <span className="block text-xs font-semibold text-gray-200 mb-1">Start Time</span>
@@ -10687,10 +10864,21 @@ useEffect(() => {
       {isGoalModalOpen && activeView === 'workspace' && (
         <div
           onClick={() => setIsGoalModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className={`fixed inset-0 z-50 ${
+            goalAnchorRect ? '' : 'bg-black/40 flex items-center justify-center p-4'
+          }`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            style={
+              goalAnchorRect
+                ? {
+                    position: 'fixed',
+                    top: Math.max(8, Math.min(goalAnchorRect.bottom + 8, window.innerHeight - 348)),
+                    right: Math.max(8, window.innerWidth - goalAnchorRect.right),
+                  }
+                : undefined
+            }
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY > 0 ? 1 : -1;
