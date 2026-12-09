@@ -904,7 +904,7 @@ export default function App({ user, onLogout }) {
   const setNewTaskReminderAlarm = (val) => updateCurrentDraft({ reminderAlarm: val });
 
   const [assignNewProjectToTask, setAssignNewProjectToTask] = useState(false);
-  const [taskbarPopoverMode, setTaskbarPopoverMode] = useState(null); // null | 'todayClock' | 'thisWeek' | 'calendar'
+  const [taskbarPopoverMode, setTaskbarPopoverMode] = useState(null); // null | 'todayClock' | 'thisWeek' | 'weekClock' | 'calendar'
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
   const [reminderModalContext, setReminderModalContext] = useState('task');
   const [isTimeClockPickerOpen, setIsTimeClockPickerOpen] = useState(false);
@@ -8991,10 +8991,10 @@ useEffect(() => {
                       <Calendar className="w-3.5 h-3.5 text-purple-400" />
                       <span>
                         {newTaskDue === 'week' && newTaskCustomDate
-                          ? new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
+                          ? `${new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
                               'en-US',
                               { day: 'numeric', weekday: 'long' }
-                            )
+                            )}${newTaskReminderTime ? ` • ${format12Hour(newTaskReminderTime)}` : ''}`
                           : 'This Week'}
                       </span>
                     </button>
@@ -9042,10 +9042,10 @@ useEffect(() => {
                       >
                         <span>
                           {newTaskDue === 'week' && newTaskCustomDate
-                            ? new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
+                            ? `${new Date(`${newTaskCustomDate}T00:00:00`).toLocaleDateString(
                                 'en-US',
                                 { day: 'numeric', weekday: 'long' }
-                              )
+                              )}${newTaskReminderTime ? ` • ${format12Hour(newTaskReminderTime)}` : ''}`
                             : 'This Week'}
                         </span>
                       </button>
@@ -9077,7 +9077,7 @@ useEffect(() => {
                 </form>
 
                 {/* POPOVER 1: TODAY / TOMORROW CLOCK TIME, REMINDER & ALARM */}
-                {taskbarPopoverMode === 'todayClock' && (
+                {(taskbarPopoverMode === 'todayClock' || taskbarPopoverMode === 'weekClock') && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#1e1e23] border border-[#34343e] p-4 shadow-2xl z-40 space-y-3.5"
@@ -9085,7 +9085,11 @@ useEffect(() => {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-[#ef5350]" />
-                        {isTomorrowTab ? 'Tomorrow Time & Alarm' : 'Today Time & Alarm'}
+                        {taskbarPopoverMode === 'weekClock' && newTaskCustomDate
+                          ? `${formatFullDate(newTaskCustomDate)} Time & Alarm`
+                          : isTomorrowTab
+                          ? 'Tomorrow Time & Alarm'
+                          : 'Today Time & Alarm'}
                       </span>
                       <button
                         type="button"
@@ -9191,7 +9195,7 @@ useEffect(() => {
                             onClick={() => {
                               setNewTaskDue('week');
                               setNewTaskCustomDate(ymd);
-                              setTaskbarPopoverMode(null);
+                              setTaskbarPopoverMode('weekClock');
                             }}
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
                               isSelected
