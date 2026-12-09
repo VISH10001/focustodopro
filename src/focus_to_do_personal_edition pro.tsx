@@ -10205,7 +10205,7 @@ useEffect(() => {
       {isTimeClockPickerOpen && (
         <div
           onClick={() => setIsTimeClockPickerOpen(false)}
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
+          className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
         >
           <div
             onClick={(e) => e.stopPropagation()}
