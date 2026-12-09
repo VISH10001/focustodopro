@@ -1,8 +1,8 @@
-version: 1.0.3
+version: 1.0.4
 files:
-  - url: https://github.com/VISH10001/focustodopro/releases/download/v1.0.3/FocusToDoPro-1.0.3-x64.exe
-    sha512: hO9iDVupdyMYtkEBH3/IbdOyMdkPqfoIRyKjTcxYkcLVJj9OD7KY7pllo8qQJaKeXVcLPZyGvK3JvC1v52MxkQ==
-    size: 134479731
-path: https://github.com/VISH10001/focustodopro/releases/download/v1.0.3/FocusToDoPro-1.0.3-x64.exe
-sha512: hO9iDVupdyMYtkEBH3/IbdOyMdkPqfoIRyKjTcxYkcLVJj9OD7KY7pllo8qQJaKeXVcLPZyGvK3JvC1v52MxkQ==
-releaseDate: '2026-11-23T18:39:33.388Z'
+  - url: https://github.com/VISH10001/focustodopro/releases/download/v1.0.4/FocusToDoPro-1.0.4-x64.exe
+    sha512: D4r6AJvYmWUy9XnsQzgy7Xk9YrW0TBSb4AvBANDTbiXhQmwMDbVfZz/0H3Zy7jNa/XxaF9DslSUfxDSL8BWqLg==
+    size: 135638406
+path: https://github.com/VISH10001/focustodopro/releases/download/v1.0.4/FocusToDoPro-1.0.4-x64.exe
+sha512: D4r6AJvYmWUy9XnsQzgy7Xk9YrW0TBSb4AvBANDTbiXhQmwMDbVfZz/0H3Zy7jNa/XxaF9DslSUfxDSL8BWqLg==
+releaseDate: '2026-12-09T18:38:25.852Z'
