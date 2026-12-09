@@ -402,6 +402,14 @@ const formatFullDate = (dateStr) => {
   });
 };
 
+const getCreatedDateStr = (item) => {
+  if (item?.createdAt) return String(item.createdAt).slice(0, 10);
+  const ms = Number(String(item?.id || '').split('-')[1]);
+  if (!Number.isFinite(ms) || ms < 1e12) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 const format12Hour = (timeStr) => {
   if (!timeStr) return '';
   const [hStr, mStr = '0'] = String(timeStr).split(':');
@@ -921,6 +929,7 @@ export default function App({ user, onLogout }) {
   const [timePickerMode, setTimePickerMode] = useState('hours'); // 'hours' | 'minutes'
   const [isProjectScheduleModalOpen, setIsProjectScheduleModalOpen] = useState(false);
   const [schedulingProject, setSchedulingProject] = useState(null);
+  const [infoProjectId, setInfoProjectId] = useState(null);
   const [swipeTransitionDirection, setSwipeTransitionDirection] = useState(null);
   const [tempReminderHour, setTempReminderHour] = useState('12');
   const [tempReminderMinute, setTempReminderMinute] = useState('00');
@@ -2587,6 +2596,7 @@ useEffect(() => {
       color: newProjectColor,
       parentId: newProjectParentId || null,
       completed: false,
+      createdAt: new Date().toISOString(),
       startDate: newProjectStartDate || '',
       startTime: newProjectStartTime || '',
       reminderTime: newProjectStartTime || (newProjectReminderType !== 'none' ? newProjectReminderTime : ''),
@@ -7734,6 +7744,17 @@ useEffect(() => {
                                     <Calendar className="w-3.5 h-3.5 text-amber-400" />
                                     <span>{proj.startDate ? 'Edit Schedule' : 'Schedule Project'}</span>
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setProjectMenuId(null);
+                                      setInfoProjectId(proj.id);
+                                    }}
+                                    className="w-full text-left px-3.5 py-2 text-gray-200 hover:bg-white/10 flex items-center gap-2 transition"
+                                  >
+                                    <Info className="w-3.5 h-3.5 text-sky-400" />
+                                    <span>Project Info</span>
+                                  </button>
                                   <div className="my-1 border-t border-[#32323a]" />
                                   <button
                                     type="button"
@@ -8263,6 +8284,15 @@ useEffect(() => {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInfoProjectId(currentProject?.id)}
+                        className="px-3 py-1.5 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-[#2f2f3a] text-xs font-medium text-gray-200 hover:text-white flex items-center gap-1.5 transition shadow-xs"
+                        title="Project Info"
+                      >
+                        <Info className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Info</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -10382,6 +10412,169 @@ useEffect(() => {
           </div>
         </div>
       )}
+
+      {/* ==================================================================== */}
+      {/* READ-ONLY PROJECT INFO MODAL                                         */}
+      {/* ==================================================================== */}
+      {infoProjectId && (() => {
+        const infoProject = projects.find((p) => p.id === infoProjectId);
+        if (!infoProject) return null;
+        const subProjects = projects.filter((p) => p.parentId === infoProject.id);
+        const projectIds = new Set([infoProject.id, ...subProjects.map((p) => p.id)]);
+        const projectTasks = tasks
+          .filter((t) => projectIds.has(t.projectId))
+          .map((t) => ({ ...t, createdStr: getCreatedDateStr(t) }))
+          .sort((a, b) => (b.createdStr || '').localeCompare(a.createdStr || ''));
+        const completedCount = projectTasks.filter((t) => t.completed).length;
+        const focusMins = sessions
+          .filter((s) => projectIds.has(s.projectId))
+          .reduce((sum, s) => sum + (Number(s.durationMins) || 0), 0);
+        const pomodorosDone = projectTasks.reduce(
+          (sum, t) => sum + (Number(t.completedPomodoros) || 0),
+          0
+        );
+        const createdStr = getCreatedDateStr(infoProject);
+        const statusLabel = infoProject.archived
+          ? 'Archived'
+          : infoProject.completed
+          ? 'Completed'
+          : infoProject.inactive
+          ? 'Inactive'
+          : 'Active';
+        const parentProject = infoProject.parentId
+          ? projects.find((p) => p.id === infoProject.parentId)
+          : null;
+        const stats = [
+          { label: 'Total Tasks', value: projectTasks.length, color: 'text-white' },
+          { label: 'Completed', value: completedCount, color: 'text-emerald-400' },
+          { label: 'Not Completed', value: projectTasks.length - completedCount, color: 'text-amber-400' },
+          { label: 'Focus Time', value: formatHoursMins(focusMins).text, color: 'text-[#ef5350]' },
+        ];
+        return (
+          <div
+            onClick={() => setInfoProjectId(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
+          >
+            <div
+              role="dialog"
+              aria-label="Project Info"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[85vh] flex flex-col rounded-3xl bg-[#18181c] border border-[#2e2e38] p-5 sm:p-6 shadow-2xl space-y-4 max-sm:rounded-b-none"
+            >
+              <div className="flex items-center justify-between border-b border-[#26262e] pb-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full shrink-0"
+                    style={{ backgroundColor: infoProject.color }}
+                  />
+                  <h3 className="text-sm font-bold text-white truncate">{infoProject.name}</h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10px] font-semibold tracking-wider text-sky-400 uppercase">
+                    Project Info
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInfoProjectId(null)}
+                    aria-label="Close"
+                    className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                <div className="text-gray-400">Created</div>
+                <div className="text-white text-right">{createdStr ? formatFullDate(createdStr) : 'Unknown'}</div>
+                <div className="text-gray-400">Status</div>
+                <div className="text-white text-right">{statusLabel}</div>
+                {parentProject && (
+                  <>
+                    <div className="text-gray-400">Parent Project</div>
+                    <div className="text-white text-right truncate">{parentProject.name}</div>
+                  </>
+                )}
+                {infoProject.startDate && (
+                  <>
+                    <div className="text-gray-400">Scheduled Start</div>
+                    <div className="text-white text-right">
+                      {formatFullDate(infoProject.startDate)}
+                      {infoProject.startTime ? ` at ${format12Hour(infoProject.startTime)}` : ''}
+                    </div>
+                  </>
+                )}
+                {subProjects.length > 0 && (
+                  <>
+                    <div className="text-gray-400">Sub-Projects</div>
+                    <div className="text-white text-right">{subProjects.length}</div>
+                  </>
+                )}
+                <div className="text-gray-400">Pomodoros Done</div>
+                <div className="text-white text-right">{pomodorosDone}</div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                {stats.map((st) => (
+                  <div
+                    key={st.label}
+                    className="p-2 rounded-xl bg-[#1f1f25] border border-[#2a2a33] text-center"
+                  >
+                    <div className={`text-sm font-bold ${st.color}`}>{st.value}</div>
+                    <div className="text-[9px] text-gray-400 mt-0.5 leading-tight">{st.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex-1 min-h-0 flex flex-col space-y-2">
+                <span className="text-[10px] font-semibold tracking-wider text-gray-400 uppercase">
+                  Task History
+                </span>
+                {projectTasks.length === 0 ? (
+                  <div className="text-[11px] text-gray-500 py-3 text-center">No tasks in this project yet.</div>
+                ) : (
+                  <div className="overflow-y-auto space-y-1.5 pr-1">
+                    {projectTasks.map((t) => {
+                      const subName =
+                        t.projectId !== infoProject.id
+                          ? subProjects.find((p) => p.id === t.projectId)?.name
+                          : null;
+                      return (
+                        <div
+                          key={t.id}
+                          className="px-2.5 py-2 rounded-lg bg-[#1d1d22] border border-[#28282f] text-[11px]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className={`min-w-0 break-words ${t.completed ? 'text-gray-400 line-through' : 'text-gray-100'}`}>
+                              {t.title}
+                            </span>
+                            <span
+                              className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                t.completed
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-amber-500/15 text-amber-400'
+                              }`}
+                            >
+                              {t.completed ? 'Completed' : 'Not Completed'}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-gray-500">
+                            <span>Created: {t.createdStr ? formatFullDate(t.createdStr) : 'Unknown'}</span>
+                            {t.completed && t.completedDate && (
+                              <span>Completed: {formatFullDate(t.completedDate)}</span>
+                            )}
+                            {subName && <span>Sub-project: {subName}</span>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==================================================================== */}
       {/* DEDICATED PROJECT START SCHEDULING MODAL (CALENDAR DATE & TIME)      */}
