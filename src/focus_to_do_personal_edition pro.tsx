@@ -2087,7 +2087,14 @@ useEffect(() => {
     if (activeFilter === 'today') {
       if (activeTabOffset === 0) return { title: 'Today' };
       if (activeTabOffset === 1) return { title: 'Yesterday' };
-      return { title: getWeekdayTitle(selectedWorkspaceDateStr) };
+      if (activeTabOffset < 7) return { title: getWeekdayTitle(selectedWorkspaceDateStr) };
+      return {
+        title: new Date(`${selectedWorkspaceDateStr}T00:00:00`).toLocaleDateString('en-US', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        }),
+      };
     }
     if (activeFilter === 'tomorrow') {
       if ((futureTabOffsets.tomorrow || 0) === 0) return { title: 'Tomorrow' };
