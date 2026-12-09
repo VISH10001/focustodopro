@@ -1159,6 +1159,7 @@ useEffect(() => {
   const [goalCalendarYear, setGoalCalendarYear] = useState(() => new Date().getFullYear());
   const [goalCalendarMonth, setGoalCalendarMonth] = useState(() => new Date().getMonth());
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
+  const [goalAnchorRect, setGoalAnchorRect] = useState(null);
   const [tempGoalHours, setTempGoalHours] = useState(settings.dailyGoalHours);
   const [focusChartTab, setFocusChartTab] = useState('Daily');
   const [focusChartPage, setFocusChartPage] = useState(0);
@@ -8229,7 +8230,8 @@ useEffect(() => {
                       {(activeFilter === 'today' || activeFilter.startsWith('proj-')) && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            setGoalAnchorRect(e.currentTarget.getBoundingClientRect());
                             setTempGoalHours(activeTabGoalHours);
                             setIsGoalModalOpen(true);
                           }}
@@ -10862,10 +10864,21 @@ useEffect(() => {
       {isGoalModalOpen && activeView === 'workspace' && (
         <div
           onClick={() => setIsGoalModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className={`fixed inset-0 z-50 ${
+            goalAnchorRect ? '' : 'bg-black/40 flex items-center justify-center p-4'
+          }`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            style={
+              goalAnchorRect
+                ? {
+                    position: 'fixed',
+                    top: Math.max(8, Math.min(goalAnchorRect.bottom + 8, window.innerHeight - 348)),
+                    right: Math.max(8, window.innerWidth - goalAnchorRect.right),
+                  }
+                : undefined
+            }
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY > 0 ? 1 : -1;
