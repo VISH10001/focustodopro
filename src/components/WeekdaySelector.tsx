@@ -2,10 +2,12 @@
 // Component for selecting specific weekdays with dates, supporting multiple selection.
 // Dark theme compatible, responsive for mobile.
 import React, { useEffect, useState } from 'react';
+import { weekdayOptions } from '../reminderValidation.js';
 
 interface WeekdayOption {
   day: number; // 0 (Sun) - 6 (Sat)
   short: string; // Mon, Tue, etc.
+  past?: boolean;
   date: string; // e.g., "23 Nov"
 }
 
@@ -14,6 +16,10 @@ interface Props {
   selected: number[];
   /** Callback when selection changes */
   onChange: (selected: number[]) => void;
+  futureOnly?: boolean;
+  now?: Date;
+  time?: string;
+  week?: number;
 }
 
 /** Utility: get Monday of the week for a given date */
@@ -33,7 +39,7 @@ const formatDisplay = (d: Date) => {
   return `${day} ${month}`;
 };
 
-export const WeekdaySelector: React.FC<Props> = ({ selected, onChange }) => {
+export const WeekdaySelector: React.FC<Props> = ({ selected, onChange, futureOnly=false, now, time='', week=0 }) => {
   const [options, setOptions] = useState<WeekdayOption[]>([]);
 
   // Build the 7 days starting Monday of the current week
@@ -64,14 +70,18 @@ export const WeekdaySelector: React.FC<Props> = ({ selected, onChange }) => {
 
   return (
     <div className="grid grid-cols-7 gap-1">
-      {options.map((opt) => {
-        const isSelected = selected.includes(opt.day);
+      {(futureOnly?weekdayOptions(now||new Date(),time,week):options).map((opt) => {
+        const disabled=Boolean(futureOnly&&opt.past);
+        const isSelected = !disabled&&selected.includes(opt.day);
         return (
           <button
             key={opt.day}
             type="button"
+            disabled={disabled}
+            aria-pressed={isSelected}
+            title={disabled?'Past date':undefined}
             onClick={() => toggle(opt.day)}
-            className={`flex flex-col items-center rounded-md px-2 py-1 text-xs transition ${isSelected ? 'bg-[#ef5350] text-white' : 'bg-[#222227] text-gray-300'} hover:bg-[#ef5350]/80`}
+            className={`flex flex-col items-center rounded-md px-2 py-1 text-xs transition ${isSelected ? 'bg-[#ef5350] text-white' : 'bg-[#222227] text-gray-300'} hover:bg-[#ef5350]/80 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#222227]`}
           >
             <span className="font-medium">{opt.short}</span>
             <span className="text-[10px]">{opt.date}</span>

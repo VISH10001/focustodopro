@@ -1,7 +1,7 @@
 {
-    "apkUrl":  "https://focustodopro.vercel.app/updates/focustodopro.apk?v=1.0.4",
-    "sha256":  "EE2CE829E36E263325B311AD84DD25C33084B14B2F2AD7B238CE6D335C948D32",
-    "versionCode":  6,
-    "versionName":  "1.0.4",
-    "releaseNotes":  "Focus PRO 1.0.4: safer sign-in and recovery, project history, productive time, responsive layouts, improved focus timer, backup recovery and reminder reliability."
+    "apkUrl":  "https://github.com/VISH10001/focustodopro/releases/download/v1.0.6/focustodopro.apk",
+    "sha256":  "423e14b96c3d2266589133c79d6c0d75820a98fe22ecb1d66f9427e19b77f3e3",
+    "versionCode":  7,
+    "versionName":  "1.0.6",
+    "releaseNotes":  "Focus Pro Personal Edition Android 1.0.6: account verification, new themes, synchronized task timer, optional project scheduling, validated reminders, native focus and update notifications."
 }

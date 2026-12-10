@@ -10,7 +10,9 @@ async function fetchJSON(url){
 export async function checkForAppUpdate(){
  if(Capacitor.isNativePlatform()){
   const [appInfo,update]=await Promise.all([AppUpdater.getAppInfo(),fetchJSON(UPDATE_MANIFEST_URL+'?t='+Date.now())]);
-  return validateAndroidUpdate(update,appInfo);
+  const checked=validateAndroidUpdate(update,appInfo);
+  if(checked)await AppUpdater.notifyAvailable({versionCode:Number(checked.versionCode),versionName:checked.versionName}).catch(()=>{});
+  return checked;
  }
  if(window.electronAPI?.checkForUpdates)return await window.electronAPI.checkForUpdates();
  if(import.meta.env.PROD&&['http:','https:'].includes(location.protocol)){

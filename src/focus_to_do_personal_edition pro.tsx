@@ -1,4 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { homeSwipeAction } from './homeSwipe.js';
+import { FocusTimer, makeFocusNotification, validFocusAction, notificationSessionKey } from './focusNotification.js';
+import { shareAppLink } from './shareApp.js';
+import { normalizeProfileSettings } from './profileSettings.js';
 import { useSafeCloudSync } from './useSafeCloudSync.js';
 import { updateUserPassword, updateUserEmail } from './auth.js';
 import { validateSnapshot, parseBackup, backupEnvelope, saveRecovery } from './syncSafety.js';
@@ -22,13 +27,16 @@ import {
   Trash2, Check, X, Clock, Sliders, User, Palette,
   FolderKanban, Info, Download, RefreshCw, Tag, Folder, MoreHorizontal,
   Sunrise, AlertCircle, Flag, LayoutGrid, CalendarCheck, CalendarClock, Music, Timer,
-  Archive, RotateCcw
+  Archive, RotateCcw, House
 } from 'lucide-react';
 import { WeekdaySelector } from './components/WeekdaySelector';
 import InterstellarFocus from './components/InterstellarFocus';
 import ReminderClock from './components/ReminderClock';
 import AppearanceSettings from './components/AppearanceSettings';
 import { useInterfaceAppearance } from './components/useInterfaceAppearance.js';
+import { weekdayOptions, reminderValidation, nextReminderLabel, projectScheduleError } from './reminderValidation.js';
+import { futureStartDefault, validFutureStart, projectStartFields } from './projectStart.js';
+import { taskProgress, pendingFocusMinutes, recordedTaskMinutes, normalizeTaskEstimate, isFocusTaskAvailable, remainingTimeLabel, taskCountdownSeconds } from './taskProgress.js';
 import { takeElapsedSeconds, resumeStatus, nextCountdownCycle } from './focusClock.js';
 import { reportableSessions, mondayOf, captureSessionTask, sessionTiming } from './sessionIntegrity.js';
 import ProjectHistory from './components/ProjectHistory';
@@ -444,7 +452,7 @@ const TomatoIcon = ({ filled = true, size = 12 }) => (
 );
 
 const FocusLogoSVG = ({ size = 24 }) => (
-  <img src="/archer-logo.png" alt="Focus Pro Logo" width={size} height={size} className="shrink-0 rounded-xl" />
+  <img src="/archer-logo.png" alt="Focus Pro Personal Edition Logo" width={size} height={size} className="shrink-0 rounded-xl" />
 );
 
 const TargetIconSVG = ({ size = 20 }) => (
@@ -520,8 +528,8 @@ const createInitialTasks = () => [];
 const createInitialSessions = () => [];
 
 const DEFAULT_SETTINGS = {
-  username: 'onlyvishal',
-  email: 'onlyvishal247@gmail.com',
+  username: '',
+  email: '',
   avatarUrl: '',
   pomodoroLength: 100,
   shortBreakLength: 5,
@@ -566,6 +574,8 @@ const DEFAULT_SETTINGS = {
 };
 
 export default function App({ user, onLogout }) {
+  const [accountSigningOut,setAccountSigningOut]=useState(false);
+  const accountSignOutLock=useRef(false);
   const userStorageKey = (key) => `${key}_${user?.id ?? 'guest'}`;
   const todayStr = getDateStr(0);
   const weekEndStr = getDateStr(7);
@@ -697,9 +707,9 @@ export default function App({ user, onLogout }) {
   const [settings, setSettings] = useState(() => {
     try {
       const saved = localStorage.getItem(userStorageKey('ftd_settings_v2'));
-      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+      return normalizeProfileSettings(saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS, user);
     } catch (e) {
-      return DEFAULT_SETTINGS;
+      return normalizeProfileSettings(DEFAULT_SETTINGS, user);
     }
   });
 
@@ -773,6 +783,8 @@ export default function App({ user, onLogout }) {
   // Navigation & UI Modals
   const [activeView, setActiveView] = useState('workspace'); // 'workspace' | 'focus' | 'reports' | 'settings'
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => !window.matchMedia('(max-width: 899px)').matches);
+  const [homeRightPanelOpen,setHomeRightPanelOpen]=useState(false);
+  useEffect(()=>{if(activeView!=='workspace'||isSidebarOpen)setHomeRightPanelOpen(false)},[activeView,isSidebarOpen]);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(() => !window.matchMedia('(max-width: 899px)').matches);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 899px)');
@@ -900,6 +912,8 @@ export default function App({ user, onLogout }) {
   const [assignNewProjectToTask, setAssignNewProjectToTask] = useState(false);
   const [taskbarPopoverMode, setTaskbarPopoverMode] = useState(null); // null | 'todayClock' | 'thisWeek' | 'calendar'
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
+  const [reminderDraft,setReminderDraft]=useState(null);
+  const [reminderWeek,setReminderWeek]=useState(0);
   const [reminderModalContext, setReminderModalContext] = useState('task');
   const [isTimeClockPickerOpen, setIsTimeClockPickerOpen] = useState(false);
 
@@ -928,6 +942,7 @@ export default function App({ user, onLogout }) {
   const [newProjectReminderDate, setNewProjectReminderDate] = useState('');
   const [newProjectStartDate, setNewProjectStartDate] = useState('');
   const [newProjectStartTime, setNewProjectStartTime] = useState('');
+  useEffect(()=>{if(!isAddProjectOpen){setNewProjectStartDate('');setNewProjectStartTime('');}},[isAddProjectOpen]);
   const [expandedProjects, setExpandedProjects] = useState({});
   const [projectMenuId, setProjectMenuId] = useState(null);
   const [projectHistoryId, setProjectHistoryId] = useState(null);
@@ -989,9 +1004,9 @@ export default function App({ user, onLogout }) {
   const validateCloudSnapshot = useCallback(data => validateSnapshot(data, DEFAULT_SETTINGS), []);
   const applyCloudSnapshot = useCallback(data => {
     setProjects(data.projects); setTasks(data.tasks); setSessions(data.sessions);
-    setDeletedHistory(data.deletedHistory); setSettings(data.settings);
+    setDeletedHistory(data.deletedHistory); setSettings(normalizeProfileSettings(data.settings,user));
     setDateGoals(data.dateGoals); setTabGoals(data.tabGoals); setTags(data.tags); setFolders(data.folders);
-  }, []);
+  }, [user]);
   const cloudSync = useSafeCloudSync({user, snapshot: syncSnapshot, validate: validateCloudSnapshot, apply: applyCloudSnapshot, hadLocal: hadLocalData});
 
   // Live 1-second clock tick for the 24-hour Study Trend live time indicator
@@ -1033,7 +1048,11 @@ export default function App({ user, onLogout }) {
       }
     }
     if (active && previous === 'idle') {
-      clock.duration = (next === 'break' ? settings.shortBreakLength : settings.pomodoroLength) * 60;
+      const boundTask=taskOverride??tasks.find(t=>t.id===selectedTaskId);
+      const android=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android';
+      clock.duration = next==='running'&&android&&timerMode==='countdown'&&boundTask
+        ?taskCountdownSeconds(boundTask,settings.pomodoroLength,recordedTaskMinutes(sessions).get(boundTask.id)||0)
+        :(next === 'break' ? settings.shortBreakLength : settings.pomodoroLength) * 60;
       secondsLeftRef.current = clock.duration;
       setSecondsLeft(clock.duration);
       stopwatchRef.current = 0;
@@ -1049,15 +1068,19 @@ export default function App({ user, onLogout }) {
     if (active) clock.phase = next;
     if (active && (!wasActive || previous !== next)) clock.anchor = Date.now();
     if (!active) clock.anchor = null;
+    if (next === 'idle') { clock.attribution = null; clock.sessionId = null; clock.startedAt = null; clock.lastActiveEnd = null; clock.phase = 'running'; }
     timerStatusRef.current = next;
     setTimerStatusState(next);
-  }, [timerMode, settings.pomodoroLength, settings.shortBreakLength, tasks, projects, selectedTaskId]);
+  }, [timerMode, settings.pomodoroLength, settings.shortBreakLength, tasks, projects, selectedTaskId, sessions]);
   useEffect(() => {
     if (timerStatus === 'idle' && timerMode === 'countdown') {
-      secondsLeftRef.current = settings.pomodoroLength * 60;
+      const boundTask=tasks.find(t=>t.id===selectedTaskId);
+      const android=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android';
+      const recorded=boundTask?recordedTaskMinutes(sessions).get(boundTask.id)||0:0;
+      secondsLeftRef.current=android?taskCountdownSeconds(boundTask,settings.pomodoroLength,recorded):settings.pomodoroLength*60;
       setSecondsLeft(secondsLeftRef.current);
     }
-  }, [timerStatus, timerMode, settings.pomodoroLength]);
+  }, [timerStatus, timerMode, settings.pomodoroLength, selectedTaskId, tasks, sessions]);
   const [whiteNoise, setWhiteNoise] = useState('off');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFlipClockFullscreen, setIsFlipClockFullscreen] = useState(false);
@@ -1069,7 +1092,115 @@ export default function App({ user, onLogout }) {
   const [pendingTimerMode, setPendingTimerMode] = useState('countdown');
   const drumRollTimeoutRef = useRef(null);
   const touchStartYRef = useRef(null);
+  const dialMinutesRef = useRef(null);
   const appSwipeStartRef = useRef(null);
+  const focusPageRef = useRef(null);
+  const [focusOpening, setFocusOpening] = useState(false);
+  useEffect(() => {
+    if (activeView !== 'focus') setFocusOpening(false);
+  }, [activeView]);
+  const focusExitTimerRef = useRef(null);
+  const drawerDragRef = useRef(null);
+  const clearDrawerDrag = () => {
+    const el = drawerDragRef.current;
+    if (!el) return;
+    el.removeAttribute('data-drawer-dragging');
+    el.style.removeProperty('--drawer-drag-x');
+    drawerDragRef.current = null;
+  };
+  const moveAndroidDrawer = event => {
+    const start = appSwipeStartRef.current;
+    if (!start || event.touches.length !== 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const left = start.androidWorkspace && start.drawerWasOpen && !start.homeRightWasOpen;
+    const right = (start.androidFocus && start.rightDrawerWasOpen) || (start.androidWorkspace && start.homeRightWasOpen);
+    if (!left && !right) return;
+    const dx = event.touches[0].clientX - start.x;
+    const dy = event.touches[0].clientY - start.y;
+    if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)*1.5) return;
+    const el = document.querySelector(left ? '.ftd-sidebar[data-sidebar-open="true"]' : '.ftd-focus-drawer[data-right-open="true"]');
+    if (!el) return;
+    drawerDragRef.current = el;
+    el.setAttribute('data-drawer-dragging','true');
+    el.style.setProperty('--drawer-drag-x', `${left ? Math.max(-el.clientWidth,Math.min(0,dx)) : Math.min(el.clientWidth,Math.max(0,dx))}px`);
+  };
+  const closeAndroidPage = (view) => {
+    const page = document.querySelector(view === 'reports' ? '[data-reports-page]' : '[data-settings-page]');
+    if (!nativeAndroidFocus || !page || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !page.animate) {
+      setActiveView('workspace'); return;
+    }
+    if (page.dataset.closing === 'true') return;
+    page.dataset.closing = 'true';
+    const anim = page.animate([{transform:'translate3d(0,0,0)',opacity:1},{transform:'translate3d(12%,0,0)',opacity:0}],{duration:230,easing:'cubic-bezier(.22,.75,.25,1)',fill:'forwards'});
+    anim.finished.then(() => setActiveView(prev => prev === view ? 'workspace' : prev), () => { delete page.dataset.closing; });
+  };
+  const [focusPauseVisible, setFocusPauseVisible] = useState(false);
+  const nativeAndroidFocus = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  useEffect(() => {
+    if (!nativeAndroidFocus || activeView !== 'focus' || isFlipClockFullscreen || timerStatus !== 'running') return;
+    let timeout = setTimeout(() => setFocusPauseVisible(false), 0);
+    let gravity = null;
+    let lastMotion = 0;
+    const reveal = () => {
+      setFocusPauseVisible(true);
+      clearTimeout(timeout);
+      timeout = setTimeout(() => setFocusPauseVisible(false), 3000);
+    };
+    const motion = (event) => {
+      const g = event.accelerationIncludingGravity;
+      const a = event.acceleration;
+      const rot = event.rotationRate;
+      const magnitude = v => Math.hypot(v?.x || 0, v?.y || 0, v?.z || 0);
+      const validGravity = g && [g.x,g.y,g.z].every(Number.isFinite);
+      const delta = validGravity && gravity ? Math.hypot(g.x-gravity.x,g.y-gravity.y,g.z-gravity.z) : 0;
+      if (validGravity && !gravity) gravity = {x:g.x,y:g.y,z:g.z};
+      if (delta > 1.3 || magnitude(a) > 1.8 || Math.hypot(rot?.alpha || 0,rot?.beta || 0,rot?.gamma || 0) > 18) {
+        if (validGravity) gravity = {x:g.x,y:g.y,z:g.z};
+        const now = Date.now();
+        if (now-lastMotion > 250) { lastMotion=now; reveal(); }
+      }
+    };
+    window.addEventListener('pointerdown', reveal, {passive:true});
+    window.addEventListener('devicemotion', motion, {passive:true});
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener('pointerdown', reveal);
+      window.removeEventListener('devicemotion', motion);
+    };
+  }, [nativeAndroidFocus, activeView, isFlipClockFullscreen, timerStatus]);
+  useEffect(() => () => {
+    if (focusExitTimerRef.current !== null) clearTimeout(focusExitTimerRef.current);
+  }, []);
+  const resetFocusDrag = () => {
+    const page = focusPageRef.current;
+    if (!page || focusExitTimerRef.current !== null) return;
+    page.style.transition = 'transform 200ms ease-out';
+    page.style.transform = '';
+  };
+  const minimizeFocusAnimated = () => {
+    if (!nativeAndroidFocus || !focusPageRef.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setActiveView('workspace'); return;
+    }
+    if (focusExitTimerRef.current !== null) return;
+    const page = focusPageRef.current;
+    page.style.transition = 'transform 280ms cubic-bezier(.25,.7,.25,1)';
+    page.style.transform = 'translate3d(0,100%,0)';
+    focusExitTimerRef.current = setTimeout(() => {
+      focusExitTimerRef.current = null;
+      setActiveView('workspace');
+    }, 290);
+  };
+  const handleFocusDragMove = event => {
+    const start = appSwipeStartRef.current;
+    const page = focusPageRef.current;
+    if (!start?.androidFocus || start.rightDrawerWasOpen || !page || event.touches.length !== 1 || focusExitTimerRef.current !== null) return;
+    const dx = event.touches[0].clientX-start.x;
+    const dy = event.touches[0].clientY-start.y;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (dy > 10 && dy > Math.abs(dx)*1.5) {
+      page.style.transition = 'none';
+      page.style.transform = `translate3d(0,${Math.min(dy,page.clientHeight)}px,0)`;
+    } else if (page.style.transform) resetFocusDrag();
+  };
 
   // Reports & Calendar State
   const [reportPeriod, setReportPeriod] = useState('Daily');
@@ -1113,7 +1244,7 @@ export default function App({ user, onLogout }) {
   }, []);
 
   const isProjectReminderContext = reminderModalContext === 'addProject' || reminderModalContext === 'editProject' || reminderModalContext === 'projectSchedule';
-  const reminderTarget = reminderModalContext === 'editProject'
+  const savedReminderTarget = reminderModalContext === 'editProject'
     ? editingProject
     : reminderModalContext === 'projectSchedule'
     ? schedulingProject
@@ -1131,7 +1262,13 @@ export default function App({ user, onLogout }) {
         reminderDate: newTaskReminderDate,
       };
 
-  const updateReminderTarget = (patch) => {
+  const reminderTarget=nativeAndroidFocus&&isReminderModalOpen&&reminderDraft ? reminderDraft : savedReminderTarget;
+  useEffect(()=>{
+    if(!nativeAndroidFocus)return;
+    if(isReminderModalOpen){setReminderDraft({...savedReminderTarget});setReminderWeek(0);}
+    else setReminderDraft(null);
+  },[isReminderModalOpen,reminderModalContext,nativeAndroidFocus]);
+  const commitReminderTarget = (patch) => {
     if (reminderModalContext === 'editProject' && editingProject) {
       setEditingProject({ ...editingProject, ...patch });
     } else if (reminderModalContext === 'projectSchedule' && schedulingProject) {
@@ -1149,8 +1286,9 @@ export default function App({ user, onLogout }) {
     }
   };
 
+  const updateReminderTarget = patch => { if(nativeAndroidFocus&&isReminderModalOpen)setReminderDraft(prev=>({...savedReminderTarget,...prev,...patch}));else commitReminderTarget(patch); };
   const loadReminderTime = (time) => {
-    const [rawHour = '12', rawMinute = '00'] = (time || '12:00').split(':');
+    const [rawHour = '12', rawMinute = '00'] = (time || (nativeAndroidFocus?futureStartDefault().time:'12:00')).split(':');
     const hour24 = Math.max(0, Math.min(23, Number(rawHour) || 0));
     setTempReminderHour(String(((hour24 + 11) % 12) + 1).padStart(2, '0'));
     setTempReminderMinute(String(Math.max(0, Math.min(59, Number(rawMinute) || 0))).padStart(2, '0'));
@@ -1163,6 +1301,11 @@ export default function App({ user, onLogout }) {
     return `${String(hour24).padStart(2, '0')}:${tempReminderMinute.padStart(2, '0')}`;
   };
 
+  const reminderTimeValue=getReminderTime24();
+  const reminderError=nativeAndroidFocus?reminderValidation(reminderTarget,reminderTimeValue,liveClock):'';
+  const nextReminder=nativeAndroidFocus?nextReminderLabel(reminderTarget,reminderTimeValue,liveClock):'';
+  const eligibleWeekdays=weekdayOptions(liveClock,reminderTimeValue,reminderWeek).filter(d=>!d.past).map(d=>d.day);
+  const projectScheduleIssue=nativeAndroidFocus&&newProjectStartDate&&!editingProject?projectScheduleError(newProjectStartDate,newProjectStartTime,liveClock):'';
   const updateNotifiedRef=useRef(new Set());
   const updateCheckBusyRef=useRef(false);
   // Automatic online update checks
@@ -1181,11 +1324,11 @@ export default function App({ user, onLogout }) {
           const id=update.buildId||update.versionName;
           if(!updateNotifiedRef.current.has(id)){
             updateNotifiedRef.current.add(id);
-            addNotification('Application update available','FocusToDoPro '+update.versionName+' is available. Use Check for Updates to install.','info');
+            addNotification('Application update available','Focus Pro Personal Edition '+update.versionName+' is available. Use Check for Updates to install.','info');
           }
         }
       } catch (error) {
-        console.warn('FocusToDoPro update check failed:', error);
+        console.warn('Focus Pro Personal Edition update check failed:', error);
       } finally {updateCheckBusyRef.current=false;}
     };
 
@@ -1254,6 +1397,11 @@ export default function App({ user, onLogout }) {
     () => reportableSessions(sessions, todayStr),
     [sessions, todayStr]
   );
+
+  const taskRecordedMinutes = useMemo(()=>recordedTaskMinutes(sessions,todayStr),[sessions,todayStr]);
+  const pendingTaskId = clockRef.current.attribution?.taskId;
+  const pendingTaskMins = pendingFocusMinutes({status:timerStatus,phase:clockRef.current.phase,mode:timerMode,duration:clockRef.current.duration,secondsLeft,stopwatchSeconds:elapsedStopwatchSecs,sessionId:clockRef.current.sessionId,savedSessionId:clockRef.current.savedSessionId,taskId:pendingTaskId});
+  const taskProgressFor = useCallback(task=>taskProgress(task,settings.pomodoroLength,taskRecordedMinutes.get(task.id)||0,task.id===pendingTaskId?pendingTaskMins:0),[settings.pomodoroLength,taskRecordedMinutes,pendingTaskId,pendingTaskMins]);
 
   // Real-time Streak (>= 15m/day) & Daily Achievement Medals (Bronze, Silver, Gold, Uranium)
   const streakAndAchievements = useMemo(() => {
@@ -1573,16 +1721,18 @@ export default function App({ user, onLogout }) {
   // ============================================================================
   const completePomodoroSession = useCallback(
     (completedMins, isManualStop = false, endMs = Date.now()) => {
-      const safeMins = Math.max(0, Math.round(completedMins));
-      if (safeMins < 15) {
+      const clock = clockRef.current;
+      const attribution = clock.attribution || captureSessionTask(tasks.find(t => t.id === selectedTaskId), projects);
+      const taskBound = nativeAndroidFocus && Boolean(attribution.taskId);
+      const exactSeconds = Math.max(0, Math.round(completedMins*60));
+      const safeMins = taskBound ? exactSeconds/60 : Math.max(0, Math.round(completedMins));
+      if (safeMins < 15 && (!taskBound || exactSeconds===0)) {
         if (isManualStop) {
           showToast('Sessions under 15 minutes are not recorded in statistics');
         }
         return;
       }
 
-      const clock = clockRef.current;
-      const attribution = clock.attribution || captureSessionTask(tasks.find(t => t.id === selectedTaskId), projects);
       const taskObj = tasks.find(t => t.id === attribution.taskId);
       const id = clock.sessionId || 's-' + globalThis.crypto.randomUUID();
       if (clock.savedSessionId === id) return;
@@ -1592,10 +1742,11 @@ export default function App({ user, onLogout }) {
         ...attribution,
         ...sessionTiming(clock.startedAt ?? endMs - safeMins * 60000, endMs),
         durationMins: safeMins,
+        ...(taskBound?{durationSeconds:exactSeconds}:{}),
       };
       setSessions(prev => prev.some(s => s.id === id) ? prev : [...prev, newSession]);
 
-      if (taskObj) {
+      if (taskObj && safeMins>=15) {
         setTasks((prev) =>
           prev.map((t) =>
             t.id === taskObj.id
@@ -1605,7 +1756,7 @@ export default function App({ user, onLogout }) {
         );
       }
     },
-    [tasks, projects, selectedTaskId, showToast]
+    [tasks, projects, selectedTaskId, showToast,nativeAndroidFocus]
   );
 
   // The interval only refreshes the UI. Elapsed wall-clock time is authoritative.
@@ -1699,7 +1850,12 @@ export default function App({ user, onLogout }) {
   const updateFlexibleMinutes = (mins) => {
     const clamped = Math.max(1, Math.min(480, Math.round(mins)));
     setSettings((prev) => ({ ...prev, pomodoroLength: clamped }));
+    if (nativeAndroidFocus && timerStatusRef.current === 'idle' && timerMode === 'countdown' && selectedTaskId) {
+      const recorded = taskRecordedMinutes.get(selectedTaskId)||0;
+      setTasks(prev=>prev.map(t=>t.id===selectedTaskId&&!t.completed&&!t.archived?{...t,estimateMinutes:(Math.round(recorded*60)+clamped*60)/60}:t));
+    }
     if (timerStatus === 'idle' && timerMode === 'countdown') {
+      secondsLeftRef.current = clamped * 60;
       setSecondsLeft(clamped * 60);
     }
   };
@@ -1715,6 +1871,15 @@ export default function App({ user, onLogout }) {
   };
 
   const handleDialTouchStart = (e) => {
+    const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+    if (android) {
+      if (e.touches.length !== 1 || isEditingCustomMins || e.target.closest('button,input,form')) {
+        touchStartYRef.current = null; dialMinutesRef.current = null; return;
+      }
+      if (drumRollTimeoutRef.current) clearTimeout(drumRollTimeoutRef.current);
+      dialMinutesRef.current = settings.pomodoroLength;
+      appSwipeStartRef.current = null;
+    }
     touchStartYRef.current = e.touches[0].clientY;
   };
 
@@ -1725,6 +1890,18 @@ export default function App({ user, onLogout }) {
       timerMode !== 'countdown'
     )
       return;
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+      if (e.touches.length !== 1 || dialMinutesRef.current === null || isEditingCustomMins) return;
+      const diff = touchStartYRef.current - e.touches[0].clientY;
+      const steps = Math.trunc(diff / 14);
+      if (steps) {
+        dialMinutesRef.current = Math.max(1, Math.min(480, dialMinutesRef.current + steps));
+        touchStartYRef.current -= steps * 14;
+        updateFlexibleMinutes(dialMinutesRef.current);
+        setIsDrumRolling(true);
+      }
+      return;
+    }
     const diff = touchStartYRef.current - e.touches[0].clientY;
     if (Math.abs(diff) >= 14) {
       updateFlexibleMinutes(settings.pomodoroLength + (diff > 0 ? 1 : -1));
@@ -1734,19 +1911,96 @@ export default function App({ user, onLogout }) {
   };
 
   const handleAppSwipeStart = (event) => {
+    clearDrawerDrag();
+    appSwipeStartRef.current = null;
     if (window.innerWidth >= 768 || event.touches.length !== 1) return;
     const target = event.target;
-    if (target.closest('input, textarea, select, button, [data-no-swipe]')) return;
-    appSwipeStartRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    const nativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+    const androidWorkspace = nativeAndroid && activeView === 'workspace';
+    const androidReports = nativeAndroid && activeView === 'reports';
+    const androidFocus = nativeAndroid && activeView === 'focus';
+    if (androidFocus) {
+      if (focusExitTimerRef.current !== null || isFlipClockFullscreen || isStopConfirmOpen || isTimerModeModalOpen || isEditingCustomMins) return;
+      if (isRightPanelOpen) {
+        if (!target.closest('.ftd-focus-drawer, .ftd-focus-right-scrim') ||
+          target.closest('input, textarea, select, [contenteditable="true"], [data-no-swipe]')) return;
+      } else if (!target.closest('.ftd-focus-stage') ||
+        target.closest('.ftd-focus-dial-gesture, [data-interstellar-focus], button, input, textarea, select, a, form, [role="button"], [data-no-swipe]')) return;
+    }
+    // Preserve horizontal timeline scrolling and other interactive controls.
+    if (androidReports && (!target.closest('[data-reports-page]') ||
+      target.closest('.ftd-timeline-scroll, .overflow-x-auto, input, textarea, select, button, a, [data-no-swipe]'))) return;
+    // When open, a left swipe on the drawer or its scrim dismisses it.
+    // When closed, a right swipe in the workspace opens it.
+    if (androidWorkspace) {
+      if (searchQuery.trim()) return;
+      if (homeRightPanelOpen) {
+        if (!target.closest('[data-home-right-panel]') || target.closest('input, textarea, select, [contenteditable="true"], [data-no-swipe]')) return;
+      } else if (isSidebarOpen) {
+        if (!target.closest('.ftd-sidebar, .ftd-mobile-scrim') ||
+          target.closest('input, textarea, select, [contenteditable="true"], [data-no-swipe]')) return;
+      } else if (!target.closest('.ftd-workspace') ||
+        target.closest('input, textarea, select, button, a, [role="button"], [contenteditable="true"], .ftd-task-composer, [data-task-detail-page], [data-no-swipe]:not(.ftd-today-trend)')) return;
+    }
+    if (!androidWorkspace && !androidFocus && target.closest('input, textarea, select, button, [data-no-swipe]')) return;
+    appSwipeStartRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, view: activeView, androidWorkspace, androidReports, androidFocus, drawerWasOpen: isSidebarOpen, rightDrawerWasOpen: isRightPanelOpen, homeRightWasOpen: homeRightPanelOpen, startedAt: performance.now() };
   };
 
   const handleAppSwipeEnd = (event) => {
     const start = appSwipeStartRef.current;
     appSwipeStartRef.current = null;
-    if (!start || window.innerWidth >= 768) return;
+    clearDrawerDrag();
+    if (!start || event.touches.length || window.innerWidth >= 768 || !event.changedTouches.length || start.view !== activeView) {
+      if (start?.androidFocus) resetFocusDrag();
+      return;
+    }
     const dx = event.changedTouches[0].clientX - start.x;
     const dy = event.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 72 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+    const androidGesture = start.androidWorkspace || start.androidReports || start.androidFocus;
+    const elapsed = Math.max(1, performance.now()-start.startedAt);
+    const distance = Math.max(Math.abs(dx),Math.abs(dy));
+    const threshold = androidGesture && elapsed < 280 && distance/elapsed > .25 ? 44 : 72;
+    if (start.androidFocus && start.rightDrawerWasOpen) {
+      if (isRightPanelOpen && dx >= threshold && dx > Math.abs(dy)*1.5) setIsRightPanelOpen(false);
+      return; // Drawer gestures never navigate away from Focus.
+    }
+    if (start.androidFocus && Math.abs(dy) >= threshold && Math.abs(dy) > Math.abs(dx) * 1.5) {
+      if (isFlipClockFullscreen || isRightPanelOpen || isStopConfirmOpen || isTimerModeModalOpen || isEditingCustomMins) { resetFocusDrag(); return; }
+      if (dy > 0) {
+        minimizeFocusAnimated();
+      } else {
+        resetFocusDrag();
+        toggleBrowserFullscreen();
+      }
+      return;
+    }
+    if (start.androidFocus) resetFocusDrag();
+    if (Math.abs(dx) < threshold || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+    if (start.androidFocus && dx < 0) {
+      if (!isFlipClockFullscreen && !isRightPanelOpen && !isStopConfirmOpen && !isTimerModeModalOpen && !isEditingCustomMins) setIsRightPanelOpen(true);
+      return;
+    }
+    if (start.androidFocus && dx > 0) {
+      if (isFlipClockFullscreen || isRightPanelOpen || isStopConfirmOpen || isTimerModeModalOpen || isEditingCustomMins) return;
+      setSearchQuery('');
+      setActiveView('workspace');
+      setIsSidebarOpen(true);
+      return;
+    }
+    if (start.androidReports) {
+      if (dx > 0) closeAndroidPage('reports');
+      return;
+    }
+    if (start.androidWorkspace) {
+      const action=homeSwipeAction({dx,dy,threshold,leftOpen:start.drawerWasOpen,rightOpen:start.homeRightWasOpen});
+      if(action==='close-right')setHomeRightPanelOpen(false);
+      else if(action==='close-left')setIsSidebarOpen(false);
+      else if(!searchQuery.trim()&&!isSidebarOpen&&!homeRightPanelOpen){
+        if(action==='open-right')setHomeRightPanelOpen(true);
+        if(action==='open-left')setIsSidebarOpen(true);
+      }
+      return;
+    }
     const views = ['workspace', 'focus', 'reports'];
     const currentIndex = views.indexOf(activeView);
     if (currentIndex < 0) return;
@@ -1760,6 +2014,7 @@ export default function App({ user, onLogout }) {
 
   const handleDialTouchEnd = () => {
     touchStartYRef.current = null;
+    dialMinutesRef.current = null;
     if (drumRollTimeoutRef.current) clearTimeout(drumRollTimeoutRef.current);
     drumRollTimeoutRef.current = setTimeout(() => setIsDrumRolling(false), 900);
   };
@@ -1773,7 +2028,7 @@ export default function App({ user, onLogout }) {
     const next = !isFlipClockFullscreen;
     setIsFlipClockFullscreen(next);
     if (next) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+      if (!(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android')) document.documentElement.requestFullscreen?.().catch(() => {});
       setIsFullscreen(true);
     } else {
       if (document.fullscreenElement) {
@@ -1791,9 +2046,9 @@ export default function App({ user, onLogout }) {
     }
     if (timerStatusRef.current === 'running' || timerStatusRef.current === 'break') setTimerStatus('paused');
     const elapsedMins = timerMode === 'countdown'
-      ? Math.floor((clockRef.current.duration - secondsLeftRef.current) / 60)
-      : Math.floor(stopwatchRef.current / 60);
-    if (clockRef.current.phase !== 'break') completePomodoroSession(elapsedMins, true, clockRef.current.lastActiveEnd ?? Date.now());
+      ? (clockRef.current.duration - secondsLeftRef.current) / 60
+      : stopwatchRef.current / 60;
+    if (clockRef.current.phase !== 'break') completePomodoroSession(nativeAndroidFocus&&clockRef.current.attribution?.taskId?elapsedMins:Math.floor(elapsedMins), true, clockRef.current.lastActiveEnd ?? Date.now());
     setTimerStatus('idle');
     secondsLeftRef.current = settings.pomodoroLength * 60;
     stopwatchRef.current = 0;
@@ -1802,12 +2057,47 @@ export default function App({ user, onLogout }) {
     setIsStopConfirmOpen(false);
   };
 
+  // Stop an attributed session if its task becomes unavailable, without stopping deliberate Free Focus.
+  const stopFocusForTask = (taskId) => {
+    if (clockRef.current.attribution?.taskId === taskId && timerStatusRef.current !== 'idle') handleConfirmStopPomodoro();
+    if (selectedTaskId === taskId) setSelectedTaskId('');
+  };
+  useEffect(()=>{
+    if (!nativeAndroidFocus) return;
+    const id=clockRef.current.attribution?.taskId;
+    if (id && timerStatusRef.current!=='idle' && !isFocusTaskAvailable(id,tasks,projects)) {
+      handleConfirmStopPomodoro();
+      setSelectedTaskId('');
+    } else if (selectedTaskId && !isFocusTaskAvailable(selectedTaskId,tasks,projects)) setSelectedTaskId('');
+  },[tasks,projects,selectedTaskId,nativeAndroidFocus,timerStatus]);
+
+  const selectTaskForFocus = (task) => {
+    if (!isFocusTaskAvailable(task.id,tasks,projects)) return;
+    setSelectedTaskId(task.id);
+    if (nativeAndroidFocus && timerStatusRef.current==='idle') {
+      const seconds=taskCountdownSeconds(task,settings.pomodoroLength,taskRecordedMinutes.get(task.id)||0);
+      const minutes=Math.ceil(seconds/60);
+      setSettings(prev=>({...prev,pomodoroLength:minutes}));
+      secondsLeftRef.current=seconds;setSecondsLeft(seconds);
+    }
+  };
+
+  const startSelectedFocus = () => {
+    soundEngine.init();
+    if (nativeAndroidFocus && selectedTaskId && timerMode==='countdown' && timerStatusRef.current==='idle') {
+      if(!isFocusTaskAvailable(selectedTaskId,tasks,projects)){setSelectedTaskId('');showToast('Select an available task first');return;}
+      // Preserve the existing estimate on resume; only explicit timer changes set a new estimate.
+    }
+    setTimerStatus('running');
+  };
+
   const openTimerModeDialog = () => {
     setPendingTimerMode(timerMode);
     setIsTimerModeModalOpen(true);
   };
 
   const handleApplyTimerMode = () => {
+    if(nativeAndroidFocus && timerStatusRef.current!=='idle'){showToast('Stop the current session before changing timer mode');return;}
     setTimerMode(pendingTimerMode);
     setTimerStatus('idle');
     setSecondsLeft(settings.pomodoroLength * 60);
@@ -2101,7 +2391,7 @@ export default function App({ user, onLogout }) {
         mins: todayTasks.reduce(
           (acc, t) =>
             acc +
-            Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength,
+             (nativeAndroidFocus ? Math.ceil(taskProgressFor(t).remaining) : Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength),
           0
         ),
       },
@@ -2110,7 +2400,7 @@ export default function App({ user, onLogout }) {
         mins: weekTasks.reduce(
           (acc, t) =>
             acc +
-            Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength,
+             (nativeAndroidFocus ? Math.ceil(taskProgressFor(t).remaining) : Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength),
           0
         ),
       },
@@ -2119,12 +2409,12 @@ export default function App({ user, onLogout }) {
         mins: productiveTasks.reduce(
           (acc, t) =>
             acc +
-            Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength,
+             (nativeAndroidFocus ? Math.ceil(taskProgressFor(t).remaining) : Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength),
           0
         ),
       },
     };
-  }, [tasks, todayStr, weekEndStr, settings.pomodoroLength]);
+  }, [tasks, todayStr, weekEndStr, settings.pomodoroLength, nativeAndroidFocus, taskProgressFor]);
 
   const workspaceStats = useMemo(() => {
     const isProjectTab = !searchQuery.trim() && activeFilter.startsWith('proj-');
@@ -2148,7 +2438,7 @@ export default function App({ user, onLogout }) {
     const estimatedMins = kpiActiveTasks.reduce(
       (acc, t) =>
         acc +
-        Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength,
+         (nativeAndroidFocus ? Math.ceil(taskProgressFor(t).remaining) : Math.max(0, t.estPomodoros - t.completedPomodoros) * settings.pomodoroLength),
       0
     );
     const toCompleteCount = kpiActiveTasks.length;
@@ -2231,6 +2521,7 @@ export default function App({ user, onLogout }) {
     targetDateStr,
     settings.pomodoroLength,
     settings.dailyGoalHours,
+    nativeAndroidFocus, taskProgressFor,
   ]);
 
   const reportStats = useMemo(() => {
@@ -2338,7 +2629,8 @@ export default function App({ user, onLogout }) {
       id: `t-${Date.now()}`,
       title: trimmed,
       projectId: targetProjectId,
-      estPomodoros: newTaskPomodoros,
+      estPomodoros: nativeAndroidFocus ? 1 : newTaskPomodoros,
+      ...(nativeAndroidFocus?{estimateMinutes:normalizeTaskEstimate(settings.pomodoroLength)}:{}),
       completedPomodoros: 0,
       completed: false,
       createdAt: todayStr,
@@ -2379,6 +2671,7 @@ export default function App({ user, onLogout }) {
     if (!targetTask) return;
 
     const wasCompleted = !targetTask.completed;
+    if(nativeAndroidFocus && wasCompleted) stopFocusForTask(taskId);
 
     setTasks((prev) =>
       prev.map((t) => t.id === taskId
@@ -2400,7 +2693,7 @@ export default function App({ user, onLogout }) {
       if (settings.playCompletionSound) {
         soundEngine.playTaskComplete();
       }
-      if (selectedTaskId === taskId) {
+      if (!nativeAndroidFocus && selectedTaskId === taskId) {
         const nextCandidate = tasks.find((t) => t.id !== taskId && !t.completed);
         setSelectedTaskId(nextCandidate ? nextCandidate.id : '');
       }
@@ -2408,7 +2701,73 @@ export default function App({ user, onLogout }) {
     }
   };
 
+  // Native foreground notification mirrors the same task clock; actions reconcile exact elapsed seconds.
+  const nativeActionHandler=useRef(null);
+  const lastNativeAction=useRef('');
+  const notificationPermissionAsked=useRef(false);
+  const nativeNoticeError=useRef(false);
+  const nativeNotificationKey=notificationSessionKey(clockRef.current);
+  nativeActionHandler.current=async event=>{
+    if(!event||lastNativeAction.current===event.id)return;
+    lastNativeAction.current=event.id;
+    const clock=clockRef.current;
+    if(validFocusAction(event,clock,timerStatusRef.current)){
+      const e=timerMode==='countdown'||clock.phase==='break'?Math.min(clock.duration,Math.floor(event.elapsed)):Math.floor(event.elapsed);
+      if(timerMode==='stopwatch'&&clock.phase==='running'){stopwatchRef.current=e;setElapsedStopwatchSecs(e);}
+      else{secondsLeftRef.current=Math.max(0,clock.duration-e);setSecondsLeft(secondsLeftRef.current);}
+      clock.anchor=null;
+      clock.lastActiveEnd=event.at||Date.now();
+      if(event.action==='resume'||event.action==='elapsed'){
+        const status=clock.phase==='break'?'break':'running';
+        clock.anchor=event.action==='resume'?(event.at||Date.now()):Date.now();
+        clock.lastActiveEnd=null;
+        timerStatusRef.current=status;setTimerStatusState(status);
+      }else{
+        timerStatusRef.current='paused';setTimerStatusState('paused');
+        if(event.action==='complete'){
+          const id=clock.phase==='running'?clock.attribution?.taskId:null;
+          handleConfirmStopPomodoro();
+          if(id&&tasks.some(t=>t.id===id&&!t.completed))handleToggleTaskComplete(id);
+        }
+      }
+    }
+    await FocusTimer.acknowledge({id:event.id}).catch(()=>{});
+  };
+  useEffect(()=>{
+    if(!nativeAndroidFocus)return;
+    let disposed=false,listener;
+    const receive=e=>{if(!disposed)nativeActionHandler.current?.(e);};
+    const pull=()=>FocusTimer.pendingAction().then(r=>receive(r?.event)).catch(()=>{});
+    FocusTimer.addListener('action',receive).then(l=>{if(disposed)l.remove();else listener=l;}).catch(()=>{});
+    document.addEventListener('visibilitychange',pull);
+    window.addEventListener('focus',pull);
+    pull();
+    return()=>{disposed=true;listener?.remove();document.removeEventListener('visibilitychange',pull);window.removeEventListener('focus',pull);FocusTimer.stop().catch(()=>{});};
+  },[nativeAndroidFocus]);
+  useEffect(()=>{
+    if(!nativeAndroidFocus)return;
+    if(timerStatus==='idle'){FocusTimer.stop().catch(()=>{});return;}
+    let cancelled=false;
+    const publish=async()=>{
+      if(!notificationPermissionAsked.current){
+        notificationPermissionAsked.current=true;
+        const granted=await checkNotificationPermission()||await requestNotificationPermission();
+        if(!cancelled){setReminderPermission(Boolean(granted));if(!granted)showToast('Allow notifications in Android settings to see your focus timer.');}
+      }
+      if(cancelled||timerStatusRef.current==='idle')return;
+      const clock=clockRef.current;
+      const task=tasks.find(t=>t.id===clock.attribution?.taskId);
+      const project=projects.find(p=>p.id===task?.projectId);
+      const recorded=task?taskRecordedMinutes.get(task.id)||0:0;
+      const estimate=task?taskProgressFor(task).estimate:0;
+      const state=makeFocusNotification({clock,status:timerStatusRef.current,mode:timerMode,secondsLeft:secondsLeftRef.current,stopwatch:stopwatchRef.current,recorded,estimate,task,project});
+      try{await FocusTimer.sync({state});}catch(error){if(!nativeNoticeError.current){nativeNoticeError.current=true;showToast('Focus notification unavailable. Check Android notification settings.');}}
+    };
+    publish();
+    return()=>{cancelled=true;};
+  },[nativeAndroidFocus,timerStatus,timerMode,nativeNotificationKey,reminderPermission]);
   const handleDeleteTask = (taskId) => {
+    if(nativeAndroidFocus) stopFocusForTask(taskId);
     const target = tasks.find((t) => t.id === taskId);
     if (target) {
       const proj = projects.find((p) => p.id === target.projectId);
@@ -2442,6 +2801,10 @@ export default function App({ user, onLogout }) {
       setActiveView('focus');
       return;
     }
+    if(nativeAndroidFocus){
+      if(timerStatusRef.current==='idle')selectTaskForFocus(task);
+      setActiveView('focus');return;
+    }
     setSelectedTaskId(task.id);
     setActiveView('focus');
     soundEngine.init();
@@ -2452,16 +2815,20 @@ export default function App({ user, onLogout }) {
     e.preventDefault();
     const trimmed = newProjectName.trim();
     if (!trimmed) return;
+    const now = new Date();
+    let startFields;
+    if(nativeAndroidFocus){
+      try {startFields=projectStartFields(Boolean(newProjectStartDate),newProjectStartDate,newProjectStartTime,now);}
+      catch(error){showToast(error.message);return;}
+    }else startFields={createdTimestamp:now.toISOString(),startDate:newProjectStartDate||'',startTime:newProjectStartTime||''};
     const newProj = {
       id: `proj-${Date.now()}`,
       name: trimmed,
       color: newProjectColor,
       parentId: newProjectParentId || null,
-      createdTimestamp: new Date().toISOString(),
+      ...startFields,
       completed: false,
-      startDate: newProjectStartDate || '',
-      startTime: newProjectStartTime || '',
-      reminderTime: newProjectStartTime || (newProjectReminderType !== 'none' ? newProjectReminderTime : ''),
+      reminderTime: startFields.startTime || (newProjectReminderType !== 'none' ? newProjectReminderTime : ''),
       reminderType: newProjectStartDate ? (newProjectReminderType === 'none' ? 'notification' : newProjectReminderType) : newProjectReminderType,
       reminderSchedule: newProjectStartDate ? 'date' : newProjectReminderSchedule,
       reminderWeekdays: newProjectReminderWeekdays,
@@ -2495,7 +2862,8 @@ export default function App({ user, onLogout }) {
           id: `t-${Date.now() + 1}`,
           title: pendingTaskText,
           projectId: newProj.id,
-          estPomodoros: newTaskPomodoros,
+          estPomodoros: nativeAndroidFocus ? 1 : newTaskPomodoros,
+      ...(nativeAndroidFocus?{estimateMinutes:normalizeTaskEstimate(settings.pomodoroLength)}:{}),
           completedPomodoros: 0,
           completed: false,
           createdAt: todayStr,
@@ -2548,6 +2916,8 @@ export default function App({ user, onLogout }) {
     const trimmed = editingProject.name.trim();
     if (!trimmed) return;
 
+    const originalProject=projects.find(p=>p.id===editingProject.id);
+    if(nativeAndroidFocus&&editingProject.startDate&&(editingProject.startDate!==originalProject?.startDate||editingProject.startTime!==originalProject?.startTime)&&!validFutureStart(editingProject.startDate,editingProject.startTime)){showToast('Choose a future start date and time.');return;}
     const updatedProject = {
       ...editingProject,
       name: trimmed,
@@ -2624,6 +2994,7 @@ export default function App({ user, onLogout }) {
   };
 
   const handleArchiveTask = (task) => {
+    if(nativeAndroidFocus) stopFocusForTask(task.id);
     setTasks((prev) =>
       prev.map((t) =>
         t.id === task.id ? { ...t, archived: true, archivedAt: todayStr } : t
@@ -2788,7 +3159,7 @@ export default function App({ user, onLogout }) {
           fileName: file.name,
         });
       } catch (error) {
-        showToast('This is not a valid FOCUS PRO backup file.');
+        showToast('This is not a valid Focus Pro Personal Edition backup file.');
       }
     };
     reader.readAsText(file);
@@ -2813,7 +3184,7 @@ export default function App({ user, onLogout }) {
     setTasks(restored.tasks);
     setSessions(restored.sessions);
     setDeletedHistory(restored.deletedHistory);
-    setSettings(restored.settings);
+    setSettings(prev => normalizeProfileSettings({...restored.settings,username:prev.username,email:prev.email,avatarUrl:prev.avatarUrl,profileOwnerId:prev.profileOwnerId},user));
     setTags(restored.tags);
     setFolders(restored.folders);
     setTabGoals(restored.tabGoals);
@@ -2836,7 +3207,7 @@ export default function App({ user, onLogout }) {
     setTasks(createInitialTasks());
     setSessions(createInitialSessions());
     setDeletedHistory({ projects: [], tasks: [] });
-    setSettings(DEFAULT_SETTINGS);
+    setSettings(prev => normalizeProfileSettings({...DEFAULT_SETTINGS,username:prev.username,email:prev.email,avatarUrl:prev.avatarUrl,profileOwnerId:prev.profileOwnerId},user));
     setTags([]);
     setFolders([]);
     setTabGoals({});
@@ -2868,10 +3239,152 @@ export default function App({ user, onLogout }) {
   // ============================================================================
   // 9. RENDER: FULLSCREEN FOCUS TIMER VIEW
   // ============================================================================
+  const renderFocusRightPanel = (open,close) => {
+    const todayFocusFormatted = formatHoursMins(reportStats.todayFocusMins);
+    const focusSidebarTasks = tasks.filter(
+      (t) => t.dueDate === todayStr || t.projectId === 'proj-pe' || t.id === selectedTaskId
+    );
+
+    return (
+      <>
+        {/* Right Focus Sidebar Drawer */}
+        {nativeAndroidFocus && (
+          <button type="button" className="ftd-focus-right-scrim" data-scrim-open={open} inert={!open} aria-hidden={!open} aria-label="Close focus right panel" onClick={() => close()} />
+        )}
+        <div aria-label="Focus right panel" data-right-open={open} inert={!open} className={`ftd-focus-drawer w-full md:w-80 shrink-0 min-h-0 bg-[#141416]/90 backdrop-blur-xl border-t md:border-t-0 md:border-l border-white/10 p-4 flex-col gap-4 max-h-[42vh] md:max-h-none overflow-y-auto ${open ? 'flex' : 'hidden'}`}>
+          {(open || nativeAndroidFocus) && (
+            <>
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
+                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-2">
+                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                  <span>Focus Time of Today</span>
+                </div>
+                <div className="flex items-baseline gap-1 text-[#ef5350]">
+                  <span className="text-3xl font-light">{todayFocusFormatted.h}</span>
+                  <span className="text-xs text-gray-400">h</span>
+                  <span className="text-3xl font-light ml-1">{todayFocusFormatted.m}</span>
+                  <span className="text-xs text-gray-400">m</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4 flex-1 flex flex-col min-h-[200px]">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2 text-xs text-gray-300 font-medium">
+                    <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                    <span>Today</span>
+                  </div>
+                  <span className="text-[11px] text-gray-500">{focusSidebarTasks.length} tasks</span>
+                </div>
+
+                <div className="space-y-2 overflow-y-auto pr-1 flex-1">
+                  {focusSidebarTasks.map((t) => {
+                    const isSelected = t.id === selectedTaskId;
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => timerStatusRef.current === 'idle' ? selectTaskForFocus(t) : showToast('Stop the current focus session before switching tasks')}
+                        className={`p-2.5 rounded-lg border transition cursor-pointer flex items-center justify-between ${
+                          isSelected
+                            ? 'bg-[#2a2a30] border-[#ef5350]/50'
+                            : 'bg-[#252529]/70 border-white/5 hover:bg-[#2a2a2f]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleTaskComplete(t.id);
+                            }}
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
+                              t.completed
+                                ? 'bg-emerald-500 text-black'
+                                : 'border border-gray-500 hover:border-[#ef5350]'
+                            }`}
+                          >
+                            {t.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleLaunchFocusForTask(t);
+                            }}
+                            className="w-4 h-4 rounded-full bg-[#ef5350]/20 text-[#ef5350] flex items-center justify-center shrink-0"
+                          >
+                            <Play className="w-2 h-2 fill-current ml-0.5" />
+                          </button>
+
+                          <div className="truncate">
+                            <div
+                              className={`text-xs truncate ${
+                                t.completed ? 'line-through text-gray-500' : 'text-gray-200'
+                              }`}
+                            >
+                              {t.title}
+                            </div>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              {Array.from({
+                                length: Math.max(1, Math.min(5, t.estPomodoros)),
+                              }).map((_, idx) => (
+                                <TomatoIcon
+                                  key={idx}
+                                  filled={idx < t.completedPomodoros}
+                                  size={9}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
+                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-3">
+                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
+                  <span>Today&apos;s Focus Time Records</span>
+                </div>
+                <div className="relative h-2.5 rounded-full bg-[#2c2c30] overflow-hidden">
+                  {reportStats.todaySessions.map((s) => {
+                    const leftPct = Math.min(95, Math.max(0, (s.startHour / 24) * 100));
+                    const widthPct = Math.max(2.5, ((s.durationMins / 60) / 24) * 100);
+                    const proj = projects.find((p) => p.id === s.projectId);
+                    return (
+                      <div
+                        key={s.id}
+                        title={`${s.taskTitle} (${s.durationMins}m)`}
+                        className="absolute top-0 bottom-0 rounded-xs"
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${widthPct}%`,
+                          backgroundColor: proj ? proj.color : '#3b82f6',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="flex justify-between text-[10px] text-gray-500 mt-1.5">
+                  <span>06:00</span>
+                  <span>12:00</span>
+                  <span>16:00</span>
+                  <span>22:00</span>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </>
+    );
+  };
+
   const renderFocusView = () => {
     const displaySecs = timerMode === 'countdown' ? secondsLeft : elapsedStopwatchSecs;
     const totalSecs =
-      timerStatus === 'idle' ? Math.max(60, settings.pomodoroLength * 60) : Math.max(60, clockRef.current.duration);
+      timerStatus === 'idle' ? Math.max(1, nativeAndroidFocus&&currentActiveTask&&timerMode==='countdown'?secondsLeft:settings.pomodoroLength * 60) : Math.max(1, clockRef.current.duration);
     const progressFraction =
       timerMode === 'countdown'
         ? Math.min(1, Math.max(0, 1 - displaySecs / totalSecs))
@@ -2880,11 +3393,6 @@ export default function App({ user, onLogout }) {
     const totalTicks = 120;
     const activeTicksCount = Math.floor(progressFraction * totalTicks);
     const ticks = Array.from({ length: totalTicks }, (_, i) => i);
-
-    const todayFocusFormatted = formatHoursMins(reportStats.todayFocusMins);
-    const focusSidebarTasks = tasks.filter(
-      (t) => t.dueDate === todayStr || t.projectId === 'proj-pe' || t.id === selectedTaskId
-    );
 
     const wallpaperStyles = {
       forest:
@@ -2907,9 +3415,20 @@ export default function App({ user, onLogout }) {
 
     return (
       <div
+        ref={focusPageRef}
+        data-focus-opening={focusOpening}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.animationName === 'ftd-android-focus-expand') setFocusOpening(false);
+        }}
+        onPointerDownCapture={() => { if (focusOpening) setFocusOpening(false); }}
         onTouchStart={handleAppSwipeStart}
+        onTouchMove={event => { moveAndroidDrawer(event); handleFocusDragMove(event); }}
         onTouchEnd={handleAppSwipeEnd}
+        onTouchCancel={() => { appSwipeStartRef.current = null; clearDrawerDrag(); resetFocusDrag(); }}
         data-focus-view="true"
+        data-focus-wallpaper={settings.focusWallpaper || 'forest'}
+        data-focus-editing-duration={isEditingCustomMins}
+        data-focus-drawer-open={isRightPanelOpen}
         className="fixed inset-0 z-50 flex flex-col md:flex-row flex-nowrap text-white overflow-hidden select-none"
         style={{
           background: wallpaperStyles[settings.focusWallpaper] || wallpaperStyles.forest,
@@ -2921,7 +3440,7 @@ export default function App({ user, onLogout }) {
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveView('workspace')}
+                onClick={minimizeFocusAnimated}
                 title="Minimize Focus View"
                 className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition"
               >
@@ -2932,6 +3451,7 @@ export default function App({ user, onLogout }) {
               type="button"
               onClick={() => setIsRightPanelOpen(!isRightPanelOpen)}
               title={isRightPanelOpen ? 'Hide right panel' : 'Show right panel'}
+              aria-label={isRightPanelOpen ? 'Hide right panel' : 'Show right panel'}
               aria-expanded={isRightPanelOpen}
               className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition shrink-0"
             >
@@ -2939,9 +3459,9 @@ export default function App({ user, onLogout }) {
             </button>
           </div>
 
-          <div className="flex flex-col items-center justify-center my-auto py-2 w-full shrink-0">
+          <div className="ftd-focus-main-content flex flex-col items-center justify-center my-auto py-2 w-full shrink-0">
             {/* Active Task Selector Pill */}
-            <div className="w-full max-w-md mb-6 px-4 py-2.5 rounded-xl bg-[#1c1c1e]/85 backdrop-blur-md border border-white/10 flex items-center justify-between shadow-xl">
+            <div className="ftd-focus-task-pill w-full max-w-md mb-6 px-4 py-2.5 rounded-xl bg-[#1c1c1e]/85 backdrop-blur-md border border-white/10 flex items-center justify-between shadow-xl">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -2955,7 +3475,7 @@ export default function App({ user, onLogout }) {
                   )}
                 </button>
                 <div className="truncate">
-                  <div className="text-xs sm:text-sm font-medium text-gray-100 truncate">
+                  <div className="ftd-focus-task-label text-xs sm:text-sm font-medium text-gray-100 truncate">
                     {currentActiveTask ? currentActiveTask.title : 'Free Focus Session'}
                   </div>
                   {currentActiveTask && (
@@ -3000,7 +3520,8 @@ export default function App({ user, onLogout }) {
               onTouchStart={handleDialTouchStart}
               onTouchMove={handleDialTouchMove}
               onTouchEnd={handleDialTouchEnd}
-              className={`relative flex items-center justify-center ${
+              onTouchCancel={handleDialTouchEnd}
+              className={`ftd-focus-dial-gesture relative flex items-center justify-center ${
                 timerStatus === 'idle' && timerMode === 'countdown'
                   ? 'cursor-ns-resize'
                   : 'cursor-default'
@@ -3062,7 +3583,7 @@ export default function App({ user, onLogout }) {
 
               {/* Center Time Display + Drum-Roll Wheel Overlay */}
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-auto">
-                {timerStatus === 'idle' && timerMode === 'countdown' && isDrumRolling ? (
+                {timerStatus === 'idle' && timerMode === 'countdown' && isDrumRolling && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && isEditingCustomMins) ? (
                   <div className="flex flex-col items-center justify-center leading-none select-none">
                     <span className="text-lg sm:text-xl font-extralight text-white/15 tracking-wider h-5">
                       {prev3}
@@ -3086,7 +3607,7 @@ export default function App({ user, onLogout }) {
                       {next3}
                     </span>
                   </div>
-                ) : isEditingCustomMins && timerStatus === 'idle' && timerMode === 'countdown' ? (
+                ) : !nativeAndroidFocus && isEditingCustomMins && timerStatus === 'idle' && timerMode === 'countdown' ? (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -3100,10 +3621,13 @@ export default function App({ user, onLogout }) {
                       type="number"
                       min="1"
                       max="480"
+                      inputMode="numeric"
+                      aria-label="Focus duration in minutes"
                       autoFocus
                       value={customMinsInput}
                       onChange={(e) => setCustomMinsInput(e.target.value)}
                       onBlur={() => {
+                        if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') return;
                         const parsed = parseInt(customMinsInput, 10);
                         if (!Number.isNaN(parsed)) updateFlexibleMinutes(parsed);
                         setIsEditingCustomMins(false);
@@ -3113,18 +3637,25 @@ export default function App({ user, onLogout }) {
                     <span className="text-[11px] text-gray-300 mt-1.5">
                       Enter 1 – 480 mins
                     </span>
+                    {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && (
+                      <div className="flex gap-2 mt-2">
+                        <button type="button" className="px-3 py-2 rounded-lg border border-white/25 text-xs" onClick={() => setIsEditingCustomMins(false)}>Cancel</button>
+                        <button type="submit" className="px-4 py-2 rounded-lg bg-white text-[#14532d] text-xs font-semibold">Set time</button>
+                      </div>
+                    )}
                   </form>
                 ) : (
                   <div
-                    onClick={() => {
+                    onClick={nativeAndroidFocus ? undefined : () => {
                       if (timerStatus === 'idle' && timerMode === 'countdown') {
+                        setIsDrumRolling(false);
                         setCustomMinsInput(String(currentMins));
                         setIsEditingCustomMins(true);
                       }
                     }}
                     title={
                       timerStatus === 'idle' && timerMode === 'countdown'
-                        ? 'Scroll mouse wheel or click to set 1 – 480 mins'
+                        ? (nativeAndroidFocus ? 'Swipe up or down to set duration' : 'Scroll mouse wheel or click to set 1 – 480 mins')
                         : ''
                     }
                     className="flex flex-col items-center group"
@@ -3164,10 +3695,9 @@ export default function App({ user, onLogout }) {
                 <button
                   type="button"
                   onClick={() => {
-                    soundEngine.init();
-                    setTimerStatus('running');
+                    startSelectedFocus();
                   }}
-                  className="px-8 py-3 rounded-full bg-white text-[#14532d] hover:bg-gray-100 font-semibold text-sm flex items-center gap-2.5 shadow-xl transition transform active:scale-95"
+                  className="ftd-focus-primary px-8 py-3 rounded-full bg-white text-[#14532d] hover:bg-gray-100 font-semibold text-sm flex items-center gap-2.5 shadow-xl transition transform active:scale-95"
                 >
                   <Play className="w-4 h-4 fill-[#14532d] text-[#14532d]" />
                   <span>Start to Focus</span>
@@ -3178,7 +3708,10 @@ export default function App({ user, onLogout }) {
                 <button
                   type="button"
                   onClick={() => setTimerStatus('paused')}
-                  className="px-10 py-2.5 rounded-full bg-transparent hover:bg-white/10 text-white border border-white/70 font-medium text-sm transition transform active:scale-95"
+                  aria-hidden={nativeAndroidFocus && timerStatus === 'running' && !focusPauseVisible ? true : undefined}
+                  tabIndex={nativeAndroidFocus && timerStatus === 'running' && !focusPauseVisible ? -1 : undefined}
+                  data-pause-hidden={nativeAndroidFocus && timerStatus === 'running' && !focusPauseVisible}
+                  className="ftd-focus-pause px-10 py-2.5 rounded-full bg-transparent hover:bg-white/10 text-white border border-white/70 font-medium text-sm transition transform active:scale-95"
                 >
                   Pause
                 </button>
@@ -3189,7 +3722,7 @@ export default function App({ user, onLogout }) {
                   <button
                     type="button"
                     onClick={() => setTimerStatus('running')}
-                    className="px-8 py-2.5 rounded-full bg-white hover:bg-gray-100 text-[#14532d] font-semibold text-sm shadow-lg transition transform active:scale-95"
+                    className="ftd-focus-primary px-8 py-2.5 rounded-full bg-white hover:bg-gray-100 text-[#14532d] font-semibold text-sm shadow-lg transition transform active:scale-95"
                   >
                     Continue
                   </button>
@@ -3212,7 +3745,7 @@ export default function App({ user, onLogout }) {
               onClick={toggleBrowserFullscreen}
               className="flex flex-col items-center gap-1.5 text-gray-300 hover:text-white transition group"
             >
-              <div className="w-7 h-7 rounded bg-white text-[#121214] flex items-center justify-center font-bold text-xs shadow">
+              <div className="ftd-focus-fullscreen-tile w-7 h-7 rounded bg-white text-[#121214] flex items-center justify-center font-bold text-xs shadow">
                 25
               </div>
               <span className="text-[11px] text-gray-300 group-hover:text-white">Fullscreen</span>
@@ -3274,6 +3807,7 @@ export default function App({ user, onLogout }) {
               running={timerStatus === 'running' || timerStatus === 'break'}
               idle={timerStatus === 'idle'}
               stopwatch={timerMode === 'stopwatch'}
+              dialogOpen={isStopConfirmOpen}
               onToggle={() => {
                 if (timerStatus === 'running' || timerStatus === 'break') {
                   setTimerStatus('paused');
@@ -3401,133 +3935,7 @@ export default function App({ user, onLogout }) {
           )}
         </div>
 
-        {/* Right Focus Sidebar Drawer */}
-        <div className={`ftd-focus-drawer w-full md:w-80 shrink-0 min-h-0 bg-[#141416]/90 backdrop-blur-xl border-t md:border-t-0 md:border-l border-white/10 p-4 flex-col gap-4 max-h-[42vh] md:max-h-none overflow-y-auto ${isRightPanelOpen ? 'flex' : 'hidden'}`}>
-          {isRightPanelOpen && (
-            <>
-              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
-                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-2">
-                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-                  <span>Focus Time of Today</span>
-                </div>
-                <div className="flex items-baseline gap-1 text-[#ef5350]">
-                  <span className="text-3xl font-light">{todayFocusFormatted.h}</span>
-                  <span className="text-xs text-gray-400">h</span>
-                  <span className="text-3xl font-light ml-1">{todayFocusFormatted.m}</span>
-                  <span className="text-xs text-gray-400">m</span>
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4 flex-1 flex flex-col min-h-[200px]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2 text-xs text-gray-300 font-medium">
-                    <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-                    <span>Today</span>
-                  </div>
-                  <span className="text-[11px] text-gray-500">{focusSidebarTasks.length} tasks</span>
-                </div>
-
-                <div className="space-y-2 overflow-y-auto pr-1 flex-1">
-                  {focusSidebarTasks.map((t) => {
-                    const isSelected = t.id === selectedTaskId;
-                    return (
-                      <div
-                        key={t.id}
-                        onClick={() => timerStatusRef.current === 'idle' ? setSelectedTaskId(t.id) : showToast('Stop the current focus session before switching tasks')}
-                        className={`p-2.5 rounded-lg border transition cursor-pointer flex items-center justify-between ${
-                          isSelected
-                            ? 'bg-[#2a2a30] border-[#ef5350]/50'
-                            : 'bg-[#252529]/70 border-white/5 hover:bg-[#2a2a2f]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTaskComplete(t.id);
-                            }}
-                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
-                              t.completed
-                                ? 'bg-emerald-500 text-black'
-                                : 'border border-gray-500 hover:border-[#ef5350]'
-                            }`}
-                          >
-                            {t.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleLaunchFocusForTask(t);
-                            }}
-                            className="w-4 h-4 rounded-full bg-[#ef5350]/20 text-[#ef5350] flex items-center justify-center shrink-0"
-                          >
-                            <Play className="w-2 h-2 fill-current ml-0.5" />
-                          </button>
-
-                          <div className="truncate">
-                            <div
-                              className={`text-xs truncate ${
-                                t.completed ? 'line-through text-gray-500' : 'text-gray-200'
-                              }`}
-                            >
-                              {t.title}
-                            </div>
-                            <div className="flex items-center gap-1 mt-0.5">
-                              {Array.from({
-                                length: Math.max(1, Math.min(5, t.estPomodoros)),
-                              }).map((_, idx) => (
-                                <TomatoIcon
-                                  key={idx}
-                                  filled={idx < t.completedPomodoros}
-                                  size={9}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-[#1e1e22]/90 border border-white/5 p-4">
-                <div className="flex items-center gap-2 text-xs text-gray-300 font-medium mb-3">
-                  <span className="w-1 h-3.5 rounded-full bg-[#ef5350]" />
-                  <span>Today&apos;s Focus Time Records</span>
-                </div>
-                <div className="relative h-2.5 rounded-full bg-[#2c2c30] overflow-hidden">
-                  {reportStats.todaySessions.map((s) => {
-                    const leftPct = Math.min(95, Math.max(0, (s.startHour / 24) * 100));
-                    const widthPct = Math.max(2.5, ((s.durationMins / 60) / 24) * 100);
-                    const proj = projects.find((p) => p.id === s.projectId);
-                    return (
-                      <div
-                        key={s.id}
-                        title={`${s.taskTitle} (${s.durationMins}m)`}
-                        className="absolute top-0 bottom-0 rounded-xs"
-                        style={{
-                          left: `${leftPct}%`,
-                          width: `${widthPct}%`,
-                          backgroundColor: proj ? proj.color : '#3b82f6',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="flex justify-between text-[10px] text-gray-500 mt-1.5">
-                  <span>06:00</span>
-                  <span>12:00</span>
-                  <span>16:00</span>
-                  <span>22:00</span>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+        {renderFocusRightPanel(isRightPanelOpen,()=>setIsRightPanelOpen(false))}
       </div>
     );
   };
@@ -3935,6 +4343,7 @@ export default function App({ user, onLogout }) {
       <div
         onTouchStart={handleAppSwipeStart}
         onTouchEnd={handleAppSwipeEnd}
+        onTouchCancel={() => { appSwipeStartRef.current = null; }}
         data-reports-page="true"
         className="fixed inset-0 z-50 bg-[#121214] text-gray-100 flex flex-col overflow-hidden"
       >
@@ -3946,7 +4355,7 @@ export default function App({ user, onLogout }) {
           </h2>
           <button
             type="button"
-            onClick={() => setActiveView('workspace')}
+            onClick={() => closeAndroidPage('reports')}
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
             title="Close Report"
           >
@@ -5189,6 +5598,45 @@ export default function App({ user, onLogout }) {
 
     const smartVisibility = settings.smartListVisibility || DEFAULT_SETTINGS.smartListVisibility;
 
+    const androidSettingsMenu = nativeAndroidFocus && settingsTab === 'menu';
+    const settingsLabels = {menu:'Settings',account:'Account',premium:'Premium',pomodoro:'Pomodoro Timer',projects:'Project Management',general:'General',appearance:'Appearance',about:'About',sync:'Sync'};
+    const syncLabel = {local:'Local only',pending:'Checking cloud',synced:'Synced',offline:'Offline',changed:'Retry required',conflict:'Conflict — review required'}[cloudSync.status] || 'Not checked';
+    const cloudSettings = (
+                  <div className="rounded-xl border border-[#34343b] p-3 space-y-3" data-cloud-sync-status={cloudSync.status}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-sm">Cloud synchronization</strong>
+                      <span className="text-xs text-gray-300">{{local:'Local only',pending:'Checking cloud',synced:'Synced',offline:'Cloud unavailable / local data retained',changed:'Cloud changed — retry required',conflict:'Conflict — automatic writes paused'}[cloudSync.status]}</span>
+                    </div>
+                    {!user?.isLocal && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={cloudSync.retry}>Retry sync</button>}
+                    {cloudSync.status==='conflict' && <div className="space-y-2">
+                      <p className="text-xs text-amber-400">Local and cloud copies differ. Export both before choosing. No automatic overwrite will occur.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => downloadBackup(JSON.stringify(backupEnvelope(cloudSync.conflict.remote),null,2), 'focus-cloud-conflict.json')}>Export cloud copy</button>}
+                        <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                          if (window.confirm('Keep this device’s planner data and replace the reviewed cloud copy? A local recovery copy of the cloud data will be saved first.')) cloudSync.resolve('local');
+                        }}>Keep local copy</button>
+                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                          if (window.confirm('Use the reviewed cloud copy instead of current device planner data? A local recovery copy will be saved first.')) cloudSync.resolve('cloud');
+                        }}>Use cloud copy</button>}
+                      </div>
+                    </div>}
+                    <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
+                      try {
+                        const copies = ['local','cloud'].map(side => ({side,raw:localStorage.getItem('ftd_conflict_'+side+'_recovery_v3_'+user?.id)})).filter(x=>x.raw);
+                        if(!copies.length) {showToast('No saved conflict recovery copies');return;}
+                        copies.forEach(x=>downloadBackup(x.raw,'focus-conflict-'+x.side+'-recovery.json'));
+                      } catch {showToast('Could not read conflict recovery copies');}
+                    }}>Export saved conflict recovery</button>
+                  </div>
+    );
+    const settingsMenuRow = (id, label, Icon, detail = '') => (
+      <button key={id} type="button" className="ftd-android-settings-row" onClick={() => setSettingsTab(id)}>
+        <Icon className="w-5 h-5 shrink-0" />
+        <span className="ftd-android-settings-row-label">{label}</span>
+        {detail && <span className="ftd-android-settings-detail">{detail}</span>}
+        <ChevronRight className="w-4 h-4 shrink-0" />
+      </button>
+    );
     return (
       <div
         onClick={() => setOpenAlarmDropdown(null)}
@@ -5200,11 +5648,16 @@ export default function App({ user, onLogout }) {
           className="w-full max-w-4xl rounded-2xl bg-[#18181b] border border-[#2a2a2f] shadow-2xl overflow-hidden flex flex-col h-[88vh]"
         >
           <div className="px-6 py-4 border-b border-[#26262a] flex items-center justify-between shrink-0">
-            <div className="w-6" />
-            <h2 className="text-base font-semibold text-white tracking-wide">Settings</h2>
+            {nativeAndroidFocus ? (
+              <button type="button" aria-label={androidSettingsMenu ? 'Close settings' : 'Back to settings'} className="ftd-android-settings-back" onClick={() => {
+                if (androidSettingsMenu) closeAndroidPage('settings');
+                else setSettingsTab('menu');
+              }}><ChevronLeft className="w-5 h-5" /></button>
+            ) : <div className="w-6" />}
+            <h2 className="text-base font-semibold text-white tracking-wide">{nativeAndroidFocus ? (settingsLabels[settingsTab] || 'Settings') : 'Settings'}</h2>
             <button
               type="button"
-              onClick={() => setActiveView('workspace')}
+              onClick={() => closeAndroidPage('settings')}
               className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
             >
               <X className="w-5 h-5" />
@@ -5212,7 +5665,7 @@ export default function App({ user, onLogout }) {
           </div>
 
           <div className="ftd-settings-layout flex flex-1 overflow-hidden">
-            <div className="ftd-settings-tabs w-44 sm:w-56 bg-[#161619] border-r border-[#242429] p-3 space-y-1 shrink-0 overflow-y-auto">
+            {!nativeAndroidFocus && <div className="ftd-settings-tabs w-44 sm:w-56 bg-[#161619] border-r border-[#242429] p-3 space-y-1 shrink-0 overflow-y-auto">
               {[
                 { id: 'account', label: 'Account', icon: User, iconColor: 'text-gray-300' },
                 { id: 'premium', label: 'Premium', icon: Crown, iconColor: 'text-amber-400' },
@@ -5227,6 +5680,8 @@ export default function App({ user, onLogout }) {
                 return (
                   <button
                     key={tab.id}
+                    data-settings-tab={tab.id}
+                    aria-pressed={active}
                     type="button"
                     onClick={() => setSettingsTab(tab.id)}
                     className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition ${
@@ -5240,25 +5695,51 @@ export default function App({ user, onLogout }) {
                   </button>
                 );
               })}
-            </div>
+            </div>}
 
-            <div className="ftd-settings-content flex-1 min-w-0 p-6 sm:p-8 overflow-y-auto text-sm">
+            {androidSettingsMenu ? (
+              <div className="ftd-android-settings-menu" data-android-settings-menu="true">
+                <button type="button" className="ftd-android-settings-profile" onClick={() => setSettingsTab('account')} aria-label="Account settings">
+                  {settings.avatarUrl ? <img src={settings.avatarUrl} alt="" /> : <span className="ftd-android-settings-avatar"><User className="w-7 h-7" /></span>}
+                  <span className="ftd-android-settings-profile-text"><strong>{settings.username || 'Account'}</strong><small>Account &amp; backup</small></span>
+                  <ChevronRight className="w-5 h-5 shrink-0" />
+                </button>
+                <div className="ftd-android-settings-group ftd-android-settings-premium">{settingsMenuRow('premium','Premium',Crown)}</div>
+                <div className="ftd-android-settings-group">
+                  {settingsMenuRow('pomodoro','Pomodoro Timer',Timer)}
+                  {settingsMenuRow('projects','Project Management',FolderKanban)}
+                </div>
+                <div className="ftd-android-settings-group">
+                  {settingsMenuRow('general','General',Sliders)}
+                  {settingsMenuRow('appearance','Appearance',Palette)}
+                </div>
+                <div className="ftd-android-settings-group">
+                  {settingsMenuRow('about','About',Info)}
+                </div>
+                <div className="ftd-android-settings-group">
+                  {settingsMenuRow('sync','Sync',RefreshCw,syncLabel)}
+                </div>
+              </div>
+            ) : (
+            <div key={nativeAndroidFocus ? settingsTab : "settings-content"} className="ftd-settings-content flex-1 min-w-0 p-6 sm:p-8 overflow-y-auto text-sm">
               {settingsTab === 'account' && (
-                <div className="max-w-lg space-y-6">
-                  <div className="flex items-center">
-                    <span className="w-40 text-gray-200 text-xs sm:text-sm">Avatar</span>
-                    <div className="flex items-center gap-3">
+                <div className="ftd-account-settings max-w-lg space-y-6">
+                  <section className="focus-account-card focus-profile-card" aria-label="Personal profile">
+                    <h3 className="focus-account-section-title">Personal profile</h3>
+                  <div className="focus-profile-avatar-row">
+                    <div className="focus-profile-avatar">
                       {settings.avatarUrl ? (
                         <img
                           src={settings.avatarUrl}
                           alt="Avatar"
-                          className="w-10 h-10 rounded-full object-cover border border-white/20"
+                          className="focus-avatar-image rounded-full object-cover border border-white/20"
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-full bg-[#e4e4e7] flex items-center justify-center text-gray-500">
-                          <User className="w-5 h-5" />
+                        <div className="focus-avatar-image rounded-full bg-[#e4e4e7] flex items-center justify-center text-gray-500">
+                          <User className="w-12 h-12" />
                         </div>
                       )}
+                      <div className="focus-avatar-details"><strong>{settings.username || "Account"}</strong><small>{user?.email || "Offline account"}</small>
                       <input
                         ref={avatarInputRef}
                         type="file"
@@ -5283,23 +5764,35 @@ export default function App({ user, onLogout }) {
                         onClick={() => avatarInputRef.current?.click()}
                         className="px-4 py-1.5 rounded-lg bg-[#222226] hover:bg-[#2c2c32] border border-[#34343b] text-xs text-gray-200 transition"
                       >
-                        Upload
+                        Upload photo
                       </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center">
-                    <span className="w-40 text-gray-200 text-xs sm:text-sm">Username</span>
+                  <div className="focus-account-field">
+                    <label htmlFor="focus-profile-name" className="text-gray-200 text-xs sm:text-sm">Username</label>
                     <input
-                      type="text"
+                      type="text" id="focus-profile-name" maxLength={40}
                       value={settings.username}
-                      onChange={(e) => setSettings({ ...settings, username: e.target.value })}
+                      onChange={(e) => setSettings(prev => ({ ...prev, username: e.target.value }))}
+                      onBlur={() => setSettings(prev => normalizeProfileSettings(prev,user))}
                       className="px-3.5 py-2 rounded-lg bg-[#222226] border border-[#34343b] text-white text-xs sm:text-sm w-56 focus:outline-none focus:border-[#ef5350]"
                     />
                   </div>
 
-                  <div className="flex items-center">
-                    <span className="w-40 text-gray-200 text-xs sm:text-sm">Account</span>
+                  </section>
+                  <section className="focus-account-card" aria-label="Session and sharing">
+                    <h3 className="focus-account-section-title">Session &amp; sharing</h3>
+                    <div className="focus-account-actions">
+                      <button type="button" onClick={async()=>{try{const result=await shareAppLink();if(result==='copied')showToast('Focus Pro Personal Edition link copied.');}catch(error){showToast(error?.message||'Unable to share app.');}}} className="px-3 py-2 rounded-lg bg-[#222226] border border-[#34343b] text-xs text-gray-200">Share App</button>
+                      <button type="button" disabled={accountSigningOut} onClick={async()=>{if(accountSignOutLock.current)return;accountSignOutLock.current=true;setAccountSigningOut(true);try{await onLogout();}catch(error){showToast(error?.message||'Sign out failed. Try again.');}finally{accountSignOutLock.current=false;setAccountSigningOut(false);}}} className="px-3 py-2 rounded-lg bg-[#222226] border border-[#ef5350]/70 text-xs text-[#ef5350]">{accountSigningOut?'Signing out...':'Logout'}</button>
+                    </div>
+                  </section>
+                  <section className="focus-account-card" aria-label="Security">
+                    <h3 className="focus-account-section-title">Account &amp; security</h3>
+                  <div className="focus-account-field">
+                    <span className="text-gray-200 text-xs sm:text-sm">Email address</span>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="text-gray-200 text-xs sm:text-sm">{user?.email || (user?.isLocal ? 'Offline account' : settings.email)}</span>
                       <button
@@ -5311,13 +5804,13 @@ export default function App({ user, onLogout }) {
                         }}
                         className="px-3.5 py-1.5 rounded-lg bg-[#222226] hover:bg-[#2c2c32] border border-[#34343b] text-xs text-gray-200 transition"
                       >
-                        Change Account
+                        Change email
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center">
-                    <span className="w-40 text-gray-200 text-xs sm:text-sm">Password</span>
+                  <div className="focus-account-field">
+                    <span className="text-gray-200 text-xs sm:text-sm">Password</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -5331,9 +5824,11 @@ export default function App({ user, onLogout }) {
                     </button>
                   </div>
 
-                  <div className="flex items-center pt-1">
-                    <span className="w-40 text-gray-200 text-xs sm:text-sm">Account Management</span>
-                    <div className="flex items-center gap-2.5">
+                  </section>
+                  <section className="focus-account-card focus-danger-card" aria-label="Account management">
+                    <h3 className="focus-account-section-title">Account management</h3>
+                    <p className="focus-account-description">Manage or reset your planner data.</p>
+                    <div className="focus-account-actions">
                       <button
                         type="button"
                         onClick={() => setAccountModal('deleteData')}
@@ -5349,9 +5844,12 @@ export default function App({ user, onLogout }) {
                         Delete Account
                       </button>
                     </div>
-                  </div>
+                  </section>
 
-                  <div className="pt-4 border-t border-[#26262a] flex items-center gap-3">
+                  <section className="focus-account-card" aria-label="Backup and restore">
+                    <h3 className="focus-account-section-title">Backup &amp; restore</h3>
+                    <p className="focus-account-description">Export or restore your planner records.</p>
+                    <div className="focus-account-actions">
                     <button
                       type="button"
                       onClick={handleExportBackup}
@@ -5374,7 +5872,9 @@ export default function App({ user, onLogout }) {
                     >
                       Import / Restore Backup
                     </button>
-                  </div>
+                    </div>
+                  </section>
+                  {!nativeAndroidFocus && (<>
                   <p className="pt-2 text-[11px] text-gray-500">
                     Restore replaces planner data. A verified local recovery copy is saved first; signed-in changes may sync to the cloud. Notification history is device-local.
                   </p>
@@ -5409,34 +5909,12 @@ export default function App({ user, onLogout }) {
                     </div>
                     <p className="text-xs text-gray-400">Web and Windows reminders require the app to remain open. Delayed reminders within the last hour are checked on resume. Sound depends on device settings and audio permission.</p>
                   </div>
-                  <div className="rounded-xl border border-[#34343b] p-3 space-y-3" data-cloud-sync-status={cloudSync.status}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className="text-sm">Cloud synchronization</strong>
-                      <span className="text-xs text-gray-300">{{local:'Local only',pending:'Checking cloud',synced:'Synced',offline:'Cloud unavailable / local data retained',changed:'Cloud changed — retry required',conflict:'Conflict — automatic writes paused'}[cloudSync.status]}</span>
-                    </div>
-                    {!user?.isLocal && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={cloudSync.retry}>Retry sync</button>}
-                    {cloudSync.status==='conflict' && <div className="space-y-2">
-                      <p className="text-xs text-amber-400">Local and cloud copies differ. Export both before choosing. No automatic overwrite will occur.</p>
-                      <div className="flex flex-wrap gap-2">
-                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => downloadBackup(JSON.stringify(backupEnvelope(cloudSync.conflict.remote),null,2), 'focus-cloud-conflict.json')}>Export cloud copy</button>}
-                        <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
-                          if (window.confirm('Keep this device’s planner data and replace the reviewed cloud copy? A local recovery copy of the cloud data will be saved first.')) cloudSync.resolve('local');
-                        }}>Keep local copy</button>
-                        {cloudSync.conflict?.remote && <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
-                          if (window.confirm('Use the reviewed cloud copy instead of current device planner data? A local recovery copy will be saved first.')) cloudSync.resolve('cloud');
-                        }}>Use cloud copy</button>}
-                      </div>
-                    </div>}
-                    <button type="button" className="px-3 py-2 rounded-lg border border-[#34343b] text-xs" onClick={() => {
-                      try {
-                        const copies = ['local','cloud'].map(side => ({side,raw:localStorage.getItem('ftd_conflict_'+side+'_recovery_v3_'+user?.id)})).filter(x=>x.raw);
-                        if(!copies.length) {showToast('No saved conflict recovery copies');return;}
-                        copies.forEach(x=>downloadBackup(x.raw,'focus-conflict-'+x.side+'-recovery.json'));
-                      } catch {showToast('Could not read conflict recovery copies');}
-                    }}>Export saved conflict recovery</button>
-                  </div>
+                  </>)}
+                  {!nativeAndroidFocus && cloudSettings}
                 </div>
               )}
+
+              {nativeAndroidFocus && settingsTab === 'sync' && <div className="max-w-lg space-y-4">{cloudSettings}</div>}
 
               {settingsTab === 'premium' && (
                 <div className="space-y-4">
@@ -6047,7 +6525,7 @@ export default function App({ user, onLogout }) {
                 <div className="max-w-md flex flex-col items-center text-center py-8 space-y-4">
                   <FocusLogoSVG size={64} />
                   <div>
-                    <h3 className="text-lg font-semibold text-white">FOCUS PRO</h3>
+                    <h3 className="text-lg font-semibold text-white">Focus Pro Personal Edition</h3>
                     <p className="text-xs text-gray-400 mt-1">
                       Personal Study &amp; Pomodoro Timer Edition &bull; v3.2
                     </p>
@@ -6059,6 +6537,7 @@ export default function App({ user, onLogout }) {
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {pendingBackupRestore && (
@@ -6745,7 +7224,9 @@ export default function App({ user, onLogout }) {
   return (
     <div
       onTouchStart={handleAppSwipeStart}
+      onTouchMove={moveAndroidDrawer}
       onTouchEnd={handleAppSwipeEnd}
+        onTouchCancel={() => { appSwipeStartRef.current = null; clearDrawerDrag(); }}
       onClickCapture={(e) => {
         const interactiveEl = e.target.closest(
           'button, select, input[type="range"], input[type="checkbox"], [role="button"], .cursor-pointer'
@@ -6763,6 +7244,9 @@ export default function App({ user, onLogout }) {
       data-interface-theme="navy"
       data-color-mode={interfaceAppearance.mode}
       data-default-gradient={interfaceAppearance.gradient}
+      data-appearance-preset={interfaceAppearance.config.preset}
+      data-appearance-glass={Boolean(interfaceAppearance.effect?.glass)}
+      data-appearance-enhanced={Boolean(interfaceAppearance.effect)}
       style={interfaceAppearance.vars}
       className={`ftd-shell h-screen w-screen ${
         isAmoled ? 'bg-black' : 'bg-[#121214]'
@@ -6785,11 +7269,38 @@ export default function App({ user, onLogout }) {
           >
             <SidebarToggleSVG isOpen={isSidebarOpen} />
           </button>
-          <FocusLogoSVG size={22} />
+          {!nativeAndroidFocus && <FocusLogoSVG size={22} />}
+          {nativeAndroidFocus && (<button
+            type="button"
+            onClick={() => {
+              setSettingsTab(nativeAndroidFocus ? 'menu' : 'account');
+              setActiveView('settings');
+            }}
+            title="Settings"
+            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
+          >
+            <Settings className="w-4 h-4" />
+          </button>)}
           <span className="text-xs font-semibold text-gray-200 tracking-wide hidden sm:inline">
-            FOCUS PRO
+            Focus Pro Personal Edition
           </span>
         </div>
+
+        {nativeAndroidFocus && <div className="ftd-android-streak-center">
+          {/* Red Fireball Streak Pill */}
+          <button
+            type="button"
+            onClick={() => setIsAchievementsModalOpen(true)}
+            title="Learning Streak & Daily Medal Achievements"
+            className="ftd-android-streak-pill flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#222228] hover:bg-[#2c2c34] border border-[#ef5350]/35 transition mr-1"
+          >
+            <img src="/archer-logo.png" alt="" width={22} height={22} className="ftd-streak-app-logo shrink-0 rounded-full object-cover" />
+            <span className="text-xs font-semibold text-gray-100 tabular-nums">
+              {streakAndAchievements.currentStreak}{' '}
+              {streakAndAchievements.currentStreak === 1 ? 'day' : 'days'}
+            </span>
+          </button>
+        </div>}
 
         {/* Top Center Search Bar */}
         <div className="ftd-top-search relative flex-1 max-w-md mx-2">
@@ -6814,6 +7325,7 @@ export default function App({ user, onLogout }) {
         </div>
 
         <div className="ftd-top-actions flex items-center gap-1.5 shrink-0">
+          {!nativeAndroidFocus && (<>
           {/* Red Fireball Streak Pill */}
           <button
             type="button"
@@ -6838,6 +7350,7 @@ export default function App({ user, onLogout }) {
               {streakAndAchievements.currentStreak === 1 ? 'day' : 'days'}
             </span>
           </button>
+          </>)}
 
           <button
             type="button"
@@ -6858,14 +7371,14 @@ export default function App({ user, onLogout }) {
           >
             <Trophy className="w-4 h-4" />
           </button>
-          <button
+          {!nativeAndroidFocus && <button
             type="button"
             onClick={() => setActiveView('reports')}
             title="Statistics & Reports"
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
           >
             <BarChart3 className="w-4 h-4" />
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => setIsNotificationCenterOpen((prev) => !prev)}
@@ -6879,17 +7392,17 @@ export default function App({ user, onLogout }) {
               </span>
             )}
           </button>
-          <button
+          {!nativeAndroidFocus && (<button
             type="button"
             onClick={() => {
-              setSettingsTab('account');
+              setSettingsTab(nativeAndroidFocus ? 'menu' : 'account');
               setActiveView('settings');
             }}
             title="Settings"
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
           >
             <Settings className="w-4 h-4" />
-          </button>
+          </button>)}
         </div>
       </header>
 
@@ -7051,8 +7564,8 @@ export default function App({ user, onLogout }) {
       )}
 {/* Main Split Content: Left Sidebar + Right Task Workspace */}
       <div className="ftd-main-split flex-1 flex overflow-hidden relative min-h-0">
-        {isSidebarOpen && !searchQuery.trim() && (
-          <button type="button" className="ftd-mobile-scrim" aria-label="Close navigation drawer" onClick={() => setIsSidebarOpen(false)} />
+        {(isSidebarOpen || nativeAndroidFocus) && !searchQuery.trim() && (
+          <button type="button" className="ftd-mobile-scrim" data-scrim-open={isSidebarOpen} inert={!isSidebarOpen} aria-hidden={!isSidebarOpen} aria-label="Close navigation drawer" onClick={() => setIsSidebarOpen(false)} />
         )}
         {/* LEFT SIDEBAR (Hidden temporarily while searching or when collapsed by user) */}
         {!searchQuery.trim() && (
@@ -7209,7 +7722,8 @@ export default function App({ user, onLogout }) {
                 <button
                   type="button"
                   onClick={() => setIsTabViewExpanded((prev) => !prev)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-[#202025] hover:bg-[#26262c] border border-[#2c2c34] flex items-center justify-between text-[11px] font-semibold tracking-wider text-gray-300 uppercase transition"
+                  aria-expanded={isTabViewExpanded}
+                  className="ftd-sidebar-section-heading w-full px-2.5 py-2 rounded-xl bg-[#202025] hover:bg-[#26262c] border border-[#2c2c34] flex items-center justify-between text-[11px] font-semibold tracking-wider text-gray-300 uppercase transition"
                 >
                   <span>TAB VIEW</span>
                   <ChevronDown
@@ -7363,17 +7877,21 @@ export default function App({ user, onLogout }) {
                             key={item.id}
                             type="button"
                             onClick={() => { setActiveFilter(item.id); closeMobileSidebar(); }}
-                            className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between text-xs transition ${
+                            aria-current={isSelected ? "page" : undefined}
+                            className={`ftd-sidebar-day-row w-full px-2.5 py-2 rounded-xl flex items-center justify-between text-xs transition ${
                               isSelected
                                 ? 'bg-[#28282f] text-white font-semibold'
                                 : 'text-gray-300 hover:bg-white/5 hover:text-white'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <Icon
-                                className="w-4 h-4 shrink-0"
-                                style={{ color: item.color }}
-                              />
+                              {nativeAndroidFocus ? (
+                                <span className="ftd-sidebar-day-icon" style={{color:item.color}}>
+                                  <Icon className="w-4 h-4 shrink-0" strokeWidth={2.15}/>
+                                </span>
+                              ) : (
+                                <Icon className="w-4 h-4 shrink-0" style={{color:item.color}}/>
+                              )}
                               <span className="truncate">{item.label}</span>
                             </div>
                             {item.count !== null && (
@@ -7392,7 +7910,7 @@ export default function App({ user, onLogout }) {
               {/* PROJECTS VIEW (Editable Section Name + Expand / Contract Toggle) */}
               {(settings.showProjectsSection ?? true) && (
                 <div className="space-y-1 pt-1">
-                  <div className="px-2.5 py-2 rounded-xl bg-[#202025] border border-[#2c2c34] flex items-center justify-between">
+                  <div className="ftd-sidebar-section-heading px-2.5 py-2 rounded-xl bg-[#202025] border border-[#2c2c34] flex items-center justify-between">
                     {isEditingProjectSectionTitle ? (
                       <input
                         type="text"
@@ -7463,8 +7981,8 @@ export default function App({ user, onLogout }) {
                           const projEstMins = projIncomplete.reduce(
                             (acc, t) =>
                               acc +
-                              Math.max(0, t.estPomodoros - t.completedPomodoros) *
-                                settings.pomodoroLength,
+                               (nativeAndroidFocus ? Math.ceil(taskProgressFor(t).remaining) : Math.max(0, t.estPomodoros - t.completedPomodoros) *
+                                settings.pomodoroLength),
                             0
                           );
                           const isSubExpanded = expandedProjects[proj.id] ?? true;
@@ -7474,7 +7992,7 @@ export default function App({ user, onLogout }) {
                               <div
                                 onClick={() => { setActiveFilter(proj.id); closeMobileSidebar(); }}
                                 style={isSelected ? { borderColor: `${proj.color}75`, backgroundColor: '#25252c' } : {}}
-                                className={`group w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition ${
+                                className={`ftd-sidebar-project-row group w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-xs cursor-pointer transition ${
                                   isSelected
                                     ? 'text-white font-semibold shadow-xs'
                                     : 'border-transparent text-gray-300 hover:bg-white/5 hover:text-white'
@@ -7890,7 +8408,7 @@ export default function App({ user, onLogout }) {
               const dateSwitcherAndEfficiency = (
                 <div className="workspace-header-controls flex flex-wrap items-center gap-3 min-w-0">
                   {!searchQuery.trim() && (
-                    <div className="flex items-center gap-1 bg-[#1b1b1f] border border-[#2a2a30] rounded-xl p-1 shrink-0">
+                    <div className="workspace-date-selector flex items-center gap-1 bg-[#1b1b1f] border border-[#2a2a30] rounded-xl p-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -8081,7 +8599,7 @@ export default function App({ user, onLogout }) {
               if (!isProjectView) {
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-3 w-full">
+                    <div className="workspace-day-header flex flex-wrap items-center gap-3 w-full">
                       <h1 className="workspace-view-title">
                         {activeViewMeta.title}
                       </h1>
@@ -8133,6 +8651,9 @@ export default function App({ user, onLogout }) {
                     </div>
                   </div>
 
+                  {nativeAndroidFocus && currentProject?.createdTimestamp && Number.isFinite(Date.parse(currentProject.createdTimestamp)) && (
+                    <div className="text-[11px] text-gray-400 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 shrink-0"/><span>{currentProject.startDate?'Created':'Started'}: {new Date(currentProject.createdTimestamp).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})}</span></div>
+                  )}
                   {/* 1.1 Project Schedule Banner (Calendar Date & Time) */}
                   {currentProject?.startDate && (
                     <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#1c1c22] border border-amber-500/25">
@@ -8176,7 +8697,7 @@ export default function App({ user, onLogout }) {
 
                   {/* 2. Color-Accented Project-Total 4-Column KPI Summary */}
                   <div className="rounded-2xl bg-[#18181b] border border-[#242429] p-4 sm:p-5">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
+                    <div className="ftd-workspace-kpis grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
                       <div className="py-1 px-2">
                         <div className="flex items-baseline justify-center gap-0.5" style={{ color: projectColor }}>
                           <span className="text-2xl sm:text-3xl font-light">{estFmt.h}</span>
@@ -8253,7 +8774,9 @@ export default function App({ user, onLogout }) {
                   liveClock.getHours() +
                   liveClock.getMinutes() / 60 +
                   liveClock.getSeconds() / 3600;
-                const liveX = (Math.min(24, Math.max(0, liveHour)) / 24) * 960;
+                const androidCompact = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && window.innerWidth < 768;
+                const svgW = androidCompact ? Math.max(240, window.innerWidth - 48) : 960;
+                const liveX = (Math.min(24, Math.max(0, liveHour)) / 24) * svgW;
                 const liveTimeText = liveClock.toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -8265,9 +8788,8 @@ export default function App({ user, onLogout }) {
                   : daySessions;
 
                 const maxMins = Math.max(60, ...plottedSessions.map((s) => s.durationMins));
-                const svgW = 960;
-                const svgH = 148;
-                const baselineY = 128;
+                const svgH = androidCompact ? 210 : 148;
+                const baselineY = androidCompact ? 192 : 128;
                 const topPad = 28;
                 const usableH = baselineY - topPad;
 
@@ -8373,16 +8895,16 @@ export default function App({ user, onLogout }) {
                       ` ${lastX},${baselineY}`
                     : '';
 
-                const timelineSlots = Array.from({ length: 13 }, (_, i) => i * 2);
+                const timelineSlots = Array.from({ length: androidCompact ? 7 : 13 }, (_, i) => i * (androidCompact ? 4 : 2));
                 const estFmt = formatHoursMins(workspaceStats.estimatedMins);
                 const elapFmt = formatHoursMins(workspaceStats.elapsedMins);
 
                 return (
-                  <div className="rounded-2xl bg-[#18181b] border border-[#242429] p-4 sm:p-5 space-y-4">
+                  <div className="ftd-today-trend rounded-2xl bg-[#18181b] border border-[#242429] p-4 sm:p-5 space-y-4" data-no-swipe={androidCompact ? true : undefined}>
                     <div className="space-y-1.5">
                       <svg
                         viewBox={`0 0 ${svgW} ${svgH}`}
-                        className="w-full h-36 sm:h-40 overflow-visible"
+                        className="ftd-today-graph w-full h-36 sm:h-40 overflow-visible"
                       >
                         <defs>
                           <linearGradient id="todayTrendArea" x1="0" y1="0" x2="0" y2="1">
@@ -8391,7 +8913,7 @@ export default function App({ user, onLogout }) {
                           </linearGradient>
                         </defs>
 
-                        {[36, 82].map((gy) => (
+                        {(androidCompact ? [58, 125] : [36, 82]).map((gy) => (
                           <line
                             key={gy}
                             x1="0"
@@ -8567,14 +9089,14 @@ export default function App({ user, onLogout }) {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] text-gray-500 pt-0.5 tabular-nums">
+                      <div className="ftd-today-axis flex items-center justify-between text-[11px] text-gray-500 pt-0.5 tabular-nums">
                         {timelineSlots.map((hr) => (
                           <span key={hr}>{`${String(hr).padStart(2, '0')}:00`}</span>
                         ))}
                       </div>
                     </div>
 
-                    <div className="border-t border-[#26262c] pt-4 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
+                    <div className="border-t border-[#26262c] pt-4 ftd-workspace-kpis grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
                       <div className="py-1 px-2">
                         <div className="flex items-baseline justify-center gap-0.5 text-[#ef5350]">
                           <span className="text-2xl sm:text-3xl font-light">{estFmt.h}</span>
@@ -8624,7 +9146,7 @@ export default function App({ user, onLogout }) {
                 const elapFmt = formatHoursMins(workspaceStats.elapsedMins);
                 return (
                   <div className="rounded-2xl bg-[#18181b] border border-[#242429] p-4 sm:p-5">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
+                    <div className="ftd-workspace-kpis grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#26262c] text-center">
                       <div className="py-1 px-2">
                         <div className="flex items-baseline justify-center gap-0.5 text-[#ef5350]">
                           <span className="text-2xl sm:text-3xl font-light">{estFmt.h}</span>
@@ -8672,7 +9194,7 @@ export default function App({ user, onLogout }) {
               <div className="ftd-add-task relative">
                 <form
                   onSubmit={handleAddTask}
-                  className="rounded-xl bg-[#18181b] border border-[#28282f] focus-within:border-[#ef5350]/60 px-4 py-2.5 flex flex-wrap items-center gap-3 transition"
+                  className="ftd-task-composer rounded-xl bg-[#18181b] border border-[#28282f] focus-within:border-[#ef5350]/60 px-4 py-2.5 flex flex-wrap items-center gap-3 transition"
                 >
                   <button
                     type="button"
@@ -8699,7 +9221,7 @@ export default function App({ user, onLogout }) {
                         ? 'Activate / Inactivate Project'
                         : 'Add Task'
                     }
-                    className="p-1 rounded-lg text-gray-400 hover:text-[#ef5350] hover:bg-white/5 transition shrink-0"
+                    className="ftd-composer-add p-1 rounded-lg text-gray-400 hover:text-[#ef5350] hover:bg-white/5 transition shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -8709,14 +9231,18 @@ export default function App({ user, onLogout }) {
                     ref={taskInputRef}
                     value={newTaskTitle}
                     onChange={(e) => setNewTaskTitle(e.target.value)}
+                    aria-label="Task title"
+                    enterKeyHint="done"
                     placeholder={
-                      isTomorrowTab
+                      Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+                        ? `Add task to ${activeViewMeta.title}…`
+                        : isTomorrowTab
                         ? `Plan a task in "Tomorrow", press Enter to save`
                         : isPlannedTab
                         ? `Plan a task in "Planned", press Enter to save`
                         : `Add a task to "${activeViewMeta.title}", press Enter to save`
                     }
-                    className="flex-1 min-w-[160px] bg-transparent text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none"
+                    className="ftd-composer-title flex-1 min-w-[160px] bg-transparent text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none"
                   />
 
                   {/* Project Selector (Available in All Non-Project Tabs except Completed, with None + Add Project) */}
@@ -8736,7 +9262,7 @@ export default function App({ user, onLogout }) {
                           setNewTaskProjectId(val === 'none' ? '' : val);
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#222227] border border-[#32323a] text-xs text-gray-200 focus:outline-none focus:border-[#ef5350]"
+                      className="ftd-composer-category px-2.5 py-1 rounded-lg bg-[#222227] border border-[#32323a] text-xs text-gray-200 focus:outline-none focus:border-[#ef5350]"
                     >
                       <option value="none">Productive</option>
                       {projects
@@ -8750,20 +9276,25 @@ export default function App({ user, onLogout }) {
                     </select>
                   )}
 
+                  {!nativeAndroidFocus && (<>
                   {/* Pomodoro Estimation Tomatoes (1 - 5) */}
-                  <div className="flex items-center gap-1 pr-2 border-r border-[#2a2a32]">
+                  <div className="ftd-composer-pomodoros flex items-center gap-1 pr-2 border-r border-[#2a2a32]" role="group" aria-label="Estimated Pomodoros">
                     {[1, 2, 3, 4, 5].map((num) => (
                       <button
                         key={num}
                         type="button"
                         onClick={() => setNewTaskPomodoros(num)}
                         title={`${num} Pomodoro${num > 1 ? 's' : ''}`}
+                        aria-label={`Estimate ${num} Pomodoro${num > 1 ? 's' : ''}`}
+                        aria-pressed={num === newTaskPomodoros}
                         className="p-0.5 hover:scale-110 transition"
                       >
                         <TomatoIcon filled={num <= newTaskPomodoros} size={13} />
                       </button>
                     ))}
                   </div>
+
+                  </>)}
 
                   {/* Tab-Specific Date / Clock / Week Controls */}
                   {isTomorrowTab ? (
@@ -8777,7 +9308,7 @@ export default function App({ user, onLogout }) {
                           prev === 'todayClock' ? null : 'todayClock'
                         );
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#ef5350]/15 border border-[#ef5350]/45 text-xs text-[#ef5350] font-medium flex items-center gap-1.5 transition"
+                      className="ftd-composer-single-date px-2.5 py-1 rounded-lg bg-[#ef5350]/15 border border-[#ef5350]/45 text-xs text-[#ef5350] font-medium flex items-center gap-1.5 transition"
                     >
                       <Clock className="w-3.5 h-3.5" />
                       <span>
@@ -8795,7 +9326,7 @@ export default function App({ user, onLogout }) {
                           prev === 'thisWeek' ? null : 'thisWeek'
                         );
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#222227] hover:bg-[#2b2b32] border border-[#32323a] text-xs text-gray-200 flex items-center gap-1.5 transition"
+                      className="ftd-composer-single-date px-2.5 py-1 rounded-lg bg-[#222227] hover:bg-[#2b2b32] border border-[#32323a] text-xs text-gray-200 flex items-center gap-1.5 transition"
                     >
                       <Calendar className="w-3.5 h-3.5 text-purple-400" />
                       <span>
@@ -8808,7 +9339,7 @@ export default function App({ user, onLogout }) {
                       </span>
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5">
+                    <div className="ftd-composer-dates flex items-center gap-1.5" role="group" aria-label="Task date">
                       {/* Today Clock Button */}
                       <button
                         type="button"
@@ -9116,6 +9647,7 @@ export default function App({ user, onLogout }) {
                 const proj = task.projectId
                   ? projects.find((p) => p.id === task.projectId)
                   : null;
+                const progress = nativeAndroidFocus ? taskProgressFor(task) : null;
                 return (
                   <div
                     key={task.id}
@@ -9183,6 +9715,12 @@ export default function App({ user, onLogout }) {
                             {task.title}
                           </button>
                         )}
+                        {progress && <div className="ftd-task-time-progress">
+                          <div className="ftd-task-time-track" role="progressbar" aria-label={task.title+' focus time'} aria-valuemin={0} aria-valuemax={progress.estimate} aria-valuenow={Math.min(progress.elapsed,progress.estimate)} aria-valuetext={Math.round(progress.percent)+' percent; '+remainingTimeLabel(progress.remaining)}>
+                            <span style={{width:progress.percent+'%',background:proj?.color||'var(--ap-accent)'}}/>
+                          </div>
+                          <span className="ftd-task-time-left">{remainingTimeLabel(progress.remaining)}</span>
+                        </div>}
 
                                               </div>
                     </div>
@@ -9369,7 +9907,8 @@ export default function App({ user, onLogout }) {
 
           </div>
 
-          {/* Floating Bottom Mini-Player Pill */}
+          {/* Floating Bottom Mini-Player Pill (non-Android only) */}
+          {!(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') && (
           <div className="ftd-mini-player absolute bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-30">
             <div
               onClick={() => setActiveView('focus')}
@@ -9404,6 +9943,7 @@ export default function App({ user, onLogout }) {
               </button>
             </div>
           </div>
+          )}
             </>
           )}
         </main>
@@ -9423,13 +9963,14 @@ export default function App({ user, onLogout }) {
                 : 'text-gray-400 hover:text-gray-200'
             }`}
           >
-            <FolderKanban className="w-5 h-5" />
-            <span className="text-[10px]">Workspace</span>
+            {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? <House className="w-5 h-5" /> : <FolderKanban className="w-5 h-5" />}
+            <span className="text-[10px]">{Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? 'Home' : 'Workspace'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
+              if (nativeAndroidFocus && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setFocusOpening(true);
               setActiveView('focus');
             }}
             className={`flex-1 py-1 flex flex-col items-center gap-1 rounded-xl transition ${
@@ -9440,7 +9981,7 @@ export default function App({ user, onLogout }) {
           >
             <div className="relative">
               <Timer className="w-5 h-5" />
-              {timerStatus === 'running' && (
+              {timerStatus === 'running' && (!nativeAndroidFocus || !clockRef.current.attribution?.taskId || isFocusTaskAvailable(clockRef.current.attribution.taskId,tasks,projects)) && (
                 <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#ef5350] animate-ping" />
               )}
             </div>
@@ -9536,13 +10077,21 @@ export default function App({ user, onLogout }) {
             </div>
 
             {/* Project Schedule (Start Date & Start Time - Calendar Based) */}
+            {nativeAndroidFocus && !editingProject && <div className="rounded-xl bg-[#202026] border border-[#2e2e38] p-3 space-y-1.5">
+              <button type="button" role="switch" aria-checked={Boolean(newProjectStartDate)} aria-label="Schedule project" className="flex items-center justify-between w-full gap-3 text-left" onClick={()=>{if(newProjectStartDate){setNewProjectStartDate('');setNewProjectStartTime('');}else{const next=futureStartDefault();setNewProjectStartDate(next.date);setNewProjectStartTime(next.time);}}}>
+                <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5 text-[#ef5350]"/>Schedule project</span>
+                <span className={`w-9 h-5 rounded-full p-0.5 shrink-0 flex items-center transition-colors ${newProjectStartDate?'bg-[#ef5350] justify-end':'bg-gray-600 justify-start'}`}><span className="w-4 h-4 rounded-full bg-white shadow"/></span>
+              </button>
+              {!newProjectStartDate && <p className="text-[11px] text-gray-400 leading-relaxed">Starts now. Date and time saved automatically.</p>}
+            </div>}
+            {(!nativeAndroidFocus || editingProject || newProjectStartDate) && (
             <div className="rounded-xl bg-[#202026] border border-[#2e2e38] p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-[#ef5350]" />
                   Project Start Schedule
                 </span>
-                {(editingProject ? editingProject.startDate : newProjectStartDate) && (
+                {(!nativeAndroidFocus || editingProject) && (editingProject ? editingProject.startDate : newProjectStartDate) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -9575,6 +10124,7 @@ export default function App({ user, onLogout }) {
                   Start Date
                   <input
                     type="date"
+                    min={nativeAndroidFocus && !editingProject ? todayStr : undefined}
                     value={editingProject ? (editingProject.startDate || '') : newProjectStartDate}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -9588,9 +10138,7 @@ export default function App({ user, onLogout }) {
                         });
                       } else {
                         setNewProjectStartDate(val);
-                        setNewProjectReminderDate(val);
-                        setNewProjectReminderSchedule('date');
-                        if (newProjectReminderType === 'none') setNewProjectReminderType('notification');
+                        if(!nativeAndroidFocus){setNewProjectReminderDate(val);setNewProjectReminderSchedule('date');if(newProjectReminderType==='none')setNewProjectReminderType('notification');}
                       }
                     }}
                     className="mt-1 w-full rounded-lg border border-[#34343c] bg-[#18181c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#ef5350]"
@@ -9625,8 +10173,8 @@ export default function App({ user, onLogout }) {
               </div>
 
               {(editingProject ? editingProject.startDate : newProjectStartDate) && (
-                <div className="text-[11px] text-emerald-400 flex items-center gap-1.5">
-                  <Check className="w-3 h-3" />
+                <div role={projectScheduleIssue?'alert':undefined} className={projectScheduleIssue?'text-[11px] text-red-400 flex items-center gap-1.5':'text-[11px] text-emerald-400 flex items-center gap-1.5'}>
+                  {projectScheduleIssue ? <span>{projectScheduleIssue}</span> : <><Check className="w-3 h-3" />
                   <span>
                     Starts on {formatFullDate(editingProject ? editingProject.startDate : newProjectStartDate)} at{' '}
                     {format12Hour(
@@ -9634,11 +10182,12 @@ export default function App({ user, onLogout }) {
                         ? (editingProject.startTime || editingProject.reminderTime || '09:00')
                         : (newProjectStartTime || newProjectReminderTime || '09:00')
                     )}
-                  </span>
+                  </span></>}
                 </div>
               )}
             </div>
 
+            )}
             {/* Reminder & Alarm Settings Button */}
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs text-gray-300 flex items-center gap-1.5">
@@ -9705,7 +10254,7 @@ export default function App({ user, onLogout }) {
       {isReminderModalOpen && (
         <div
           onClick={() => setIsReminderModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
+          className="ftd-reminder-overlay fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 max-sm:items-end max-sm:p-0"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -9761,6 +10310,7 @@ export default function App({ user, onLogout }) {
             </div>
 
             <div className="p-4 space-y-3 max-h-[50vh] overflow-y-auto">
+              {nativeAndroidFocus && reminderTarget?.reminderType==='none' ? <p className="text-xs text-gray-400">Reminders are off. Select Notification or Alarm to configure a schedule.</p> : <>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#ef5350]">Reminder schedule</div>
               <div className="space-y-1.5">
                 {[
@@ -9800,15 +10350,18 @@ export default function App({ user, onLogout }) {
                   <div className="flex items-center justify-between text-[11px] text-gray-400 mb-1">
                     <span className="font-semibold uppercase tracking-wider text-gray-300">Select Weekdays</span>
                     <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => updateReminderTarget({ reminderWeekdays: [1, 2, 3, 4, 5] })} className="text-[10px] text-[#ef5350] hover:underline">Mon–Fri</button>
-                      <button type="button" onClick={() => updateReminderTarget({ reminderWeekdays: [0, 1, 2, 3, 4, 5, 6] })} className="text-[10px] text-[#ef5350] hover:underline">All</button>
+                      <button type="button" onClick={() => updateReminderTarget({ reminderWeekdays: nativeAndroidFocus ? [...new Set([...(reminderTarget?.reminderWeekdays||[]),...eligibleWeekdays.filter(d=>d>=1&&d<=5)])] : [1, 2, 3, 4, 5] })} className="text-[10px] text-[#ef5350] hover:underline">Mon–Fri</button>
+                      <button type="button" onClick={() => updateReminderTarget({ reminderWeekdays: nativeAndroidFocus ? [...new Set([...(reminderTarget?.reminderWeekdays||[]),...eligibleWeekdays])] : [0, 1, 2, 3, 4, 5, 6] })} className="text-[10px] text-[#ef5350] hover:underline">All</button>
                       <button type="button" onClick={() => updateReminderTarget({ reminderWeekdays: [] })} className="text-[10px] text-gray-400 hover:underline">Clear</button>
                     </div>
                   </div>
+                  {nativeAndroidFocus&&<div className="flex items-center justify-between text-[11px] text-gray-400"><button type="button" disabled={reminderWeek===0} onClick={()=>setReminderWeek(0)} className="disabled:opacity-40">This week</button><span>{reminderWeek===0?'Current week':'Next week'}</span><button type="button" disabled={reminderWeek===1} onClick={()=>setReminderWeek(1)} className="disabled:opacity-40">Next week</button></div>}
                   <WeekdaySelector
+                    futureOnly={nativeAndroidFocus} now={liveClock} time={reminderTimeValue} week={reminderWeek}
                     selected={reminderTarget?.reminderWeekdays ?? []}
                     onChange={(sel) => updateReminderTarget({ reminderWeekdays: sel })}
                   />
+                  {nativeAndroidFocus&&<p className="text-[11px] text-gray-400">Past dates are disabled. Choose Next week for future recurring weekdays.</p>}
                 </div>
               )}
 
@@ -9819,6 +10372,7 @@ export default function App({ user, onLogout }) {
                     Reminder Date
                     <input
                       type="date"
+                      min={nativeAndroidFocus?todayStr:undefined}
                       value={reminderTarget.reminderDate || ''}
                       onChange={(event) => updateReminderTarget({ reminderDate: event.target.value })}
                       className="mt-1.5 w-full rounded-xl border border-[#34343c] bg-[#222227] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ef5350]"
@@ -9827,6 +10381,7 @@ export default function App({ user, onLogout }) {
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
+                      disabled={nativeAndroidFocus&&!validFutureStart(todayStr,reminderTimeValue,liveClock)}
                       onClick={() => updateReminderTarget({ reminderDate: todayStr })}
                       className="px-2.5 py-1 rounded-lg bg-[#24242d] hover:bg-[#30303a] text-[11px] text-gray-300"
                     >
@@ -9842,8 +10397,11 @@ export default function App({ user, onLogout }) {
                   </div>
                 </div>
               )}
+              </>}
             </div>
 
+            {nativeAndroidFocus&&reminderError&&<p role="alert" className="px-4 pb-3 text-xs text-red-400">{reminderError}</p>}
+            {nativeAndroidFocus&&nextReminder&&<p className="px-4 pb-3 text-xs text-gray-300">Next reminder: {nextReminder}</p>}
             <div className="grid grid-cols-2 border-t border-[#25252b] text-xs font-semibold">
               <button
                 type="button"
@@ -9858,18 +10416,22 @@ export default function App({ user, onLogout }) {
                   const formatted = getReminderTime24();
                   const effectiveType =
                     reminderTarget?.reminderType || 'none';
+                  if(nativeAndroidFocus&&reminderValidation(reminderTarget,formatted,new Date()))return;
+                  if(nativeAndroidFocus)commitReminderTarget({reminderType:effectiveType,reminderSchedule:reminderTarget?.reminderSchedule||'always',reminderWeekdays:reminderTarget?.reminderWeekdays||[],reminderDate:reminderTarget?.reminderDate||''});
                   if (reminderModalContext === 'addProject') {
                     setNewProjectReminderTime(formatted);
                     setNewProjectReminderType(effectiveType);
                   } else if (reminderModalContext === 'editProject' && editingProject) {
                     setEditingProject({
                       ...editingProject,
+                      ...(nativeAndroidFocus?reminderDraft:{}),
                       reminderTime: formatted,
                       reminderType: effectiveType,
                     });
                   } else if (reminderModalContext === 'projectSchedule' && schedulingProject) {
                     setSchedulingProject({
                       ...schedulingProject,
+                      ...(nativeAndroidFocus?reminderDraft:{}),
                       reminderTime: formatted,
                       startTime: formatted,
                       reminderType: effectiveType,
@@ -9880,9 +10442,10 @@ export default function App({ user, onLogout }) {
                     setNewTaskReminderAlarm(effectiveType === 'alarm');
                   }
                   setIsReminderModalOpen(false);
-                  showToast(`Reminder configured for ${formatted}`);
+                  showToast(effectiveType==='none'?'Reminders disabled':`Reminder configured for ${formatted}`);
                 }}
-                className="py-3.5 text-center text-[#ef5350] hover:bg-white/5 transition font-bold"
+                disabled={Boolean(reminderError)}
+                className="py-3.5 text-center text-[#ef5350] hover:bg-white/5 transition font-bold disabled:opacity-40"
               >
                 CONFIRM
               </button>
@@ -9904,7 +10467,7 @@ export default function App({ user, onLogout }) {
                 setEditingProject(prev => ({ ...prev, startTime: formatted, reminderTime: formatted }));
               } else if (reminderModalContext === 'addProject') {
                 setNewProjectStartTime(formatted);
-                setNewProjectReminderTime(formatted);
+                if(!nativeAndroidFocus)setNewProjectReminderTime(formatted);
               } else if (reminderModalContext === 'projectSchedule' && schedulingProject) {
                 setSchedulingProject(prev => ({ ...prev, startTime: formatted, reminderTime: formatted }));
               }
@@ -9945,6 +10508,7 @@ export default function App({ user, onLogout }) {
                 <span className="font-semibold text-gray-200">Start Date</span>
                 <input
                   type="date"
+                  min={nativeAndroidFocus ? todayStr : undefined}
                   value={schedulingProject.startDate || schedulingProject.reminderDate || todayStr}
                   onChange={(e) => {
                     setSchedulingProject({
@@ -10018,6 +10582,7 @@ export default function App({ user, onLogout }) {
                   onClick={() => {
                     const sDate = schedulingProject.startDate || schedulingProject.reminderDate || todayStr;
                     const sTime = schedulingProject.startTime || schedulingProject.reminderTime || '09:00';
+                    if(nativeAndroidFocus&&!validFutureStart(sDate,sTime)){showToast('Choose a future start date and time.');return;}
                     setProjects((prev) =>
                       prev.map((p) => {
                         if (p.id !== schedulingProject.id) return p;
@@ -10368,6 +10933,12 @@ export default function App({ user, onLogout }) {
         </div>
       )}
 
+      {nativeAndroidFocus && activeView==='workspace' && (
+        <div data-home-right-panel="true" data-home-panel-open={homeRightPanelOpen} inert={!homeRightPanelOpen} aria-hidden={!homeRightPanelOpen}>
+          {renderFocusRightPanel(homeRightPanelOpen,()=>setHomeRightPanelOpen(false))}
+        </div>
+      )}
+
       {/* FULLSCREEN FOCUS TIMER VIEW */}
       {activeView === 'focus' && renderFocusView()}
 
@@ -10698,6 +11269,8 @@ export default function App({ user, onLogout }) {
                   </div>
                 </div>
               </div>
+
+
 
               {/* 2. ADD NOTE SECTION (Google Keep-Style Composer & Saved Notes) */}
               <div className="space-y-4">
@@ -12159,7 +12732,7 @@ export default function App({ user, onLogout }) {
             <button
               type="button"
               onClick={() => {
-                const shareText = `${settings.username} achieved a ${streakCelebrationData.streakDays}-day study streak on FOCUS PRO!`;
+                const shareText = `${settings.username} achieved a ${streakCelebrationData.streakDays}-day study streak on Focus Pro Personal Edition!`;
                 navigator.clipboard?.writeText(shareText).catch(() => {});
                 showToast('Streak achievement copied to clipboard!');
               }}
@@ -12180,7 +12753,7 @@ export default function App({ user, onLogout }) {
         </div>
       )}
 
-      {/* FocusToDoPro Online Update Popup */}
+      {/* Focus Pro Personal Edition Online Update Popup */}
       {availableUpdate && (
         <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#18181b] border border-[#383842] shadow-2xl p-5">
@@ -12190,7 +12763,7 @@ export default function App({ user, onLogout }) {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white">Update Available!</h2>
-                <p className="text-xs text-gray-400">A new FocusToDoPro version is ready.</p>
+                <p className="text-xs text-gray-400">A new Focus Pro Personal Edition version is ready.</p>
               </div>
             </div>
 
@@ -12285,7 +12858,7 @@ export default function App({ user, onLogout }) {
 
                   if (result?.permissionRequired) {
                     setUpdateStatus('error');
-                    setUpdateError('Android requires "Install unknown apps" permission for FocusToDoPro. Please enable it in Settings, then tap Retry.');
+                    setUpdateError('Android requires "Install unknown apps" permission for Focus Pro Personal Edition. Please enable it in Settings, then tap Retry.');
                   } else if (result?.manual) {
                     setUpdateStatus('idle');
                     setUpdateMessage('Release page opened. Download the correct portable version manually.');
@@ -12294,7 +12867,7 @@ export default function App({ user, onLogout }) {
                     setUpdateMessage('Reloading the latest web deployment...');
                   } else if (result?.started) {
                     setUpdateStatus('complete');
-                    setUpdateMessage('Update downloaded and verified. Restarting FocusToDoPro to finish update...');
+                    setUpdateMessage('Update downloaded and verified. Restarting Focus Pro Personal Edition to finish update...');
                   } else if (result?.downloaded) {
                     setUpdateStatus('complete');
                     setUpdateMessage('Update downloaded and verified. Follow the on-screen installer to finish updating.');

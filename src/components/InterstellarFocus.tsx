@@ -1,9 +1,18 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Play, Pause, X, Minus } from 'lucide-react';
 import './InterstellarFocus.css';
 
 const SPECTRA = [[185,215,255,.16],[225,238,255,.28],[255,252,245,.30],[255,232,196,.16],[255,196,142,.10]];
 const MAX_Z=1800, FOV=360, random=Math.random;
+const SystemBars=registerPlugin('SystemBars');
+let barsQueue=Promise.resolve();
+function setSpaceBars(hidden:boolean){
+  barsQueue=barsQueue.catch(()=>{}).then(async()=>{
+    try { if(hidden) await SystemBars.hide(); else await SystemBars.show(); }
+    catch(error){console.warn('Space system bars:',error);}
+  });
+}
 function star(fresh=false){
   let roll=random(), spectrum=SPECTRA[2];
   for(const s of SPECTRA){roll-=s[3];if(roll<=0){spectrum=s;break;}}
@@ -11,8 +20,31 @@ function star(fresh=false){
   return {x,y:random()<.32?x*-.28+(random()-.5)*420:(random()-.5)*2400,z:fresh?MAX_Z:10+random()*MAX_Z,size:.45+random()**3.1*1.65,brightness:.35+random()*.65,phase:random()*Math.PI*2,twinkle:.6+random()*1.6,rgb:spectrum.slice(0,3).join(',')};
 }
 function dust(fresh=false){return {x:(random()-.5)*1600,y:(random()-.5)*1200,z:fresh?900:40+random()*900,radius:1.2+random()*2.2,alpha:.02+random()*.045,rgb:random()<.3?'253,224,185':'147,197,253'};}
-type Props={title:string; elapsed:number; total:number; running:boolean; idle:boolean; stopwatch:boolean; onToggle:()=>void; onStop:()=>void; onExit:()=>void;};
-export default function InterstellarFocus({title,elapsed,total,running,idle,stopwatch,onToggle,onStop,onExit}:Props){
+type Props={title:string; elapsed:number; total:number; running:boolean; idle:boolean; stopwatch:boolean; dialogOpen?:boolean; onToggle:()=>void; onStop:()=>void; onExit:()=>void;};
+export default function InterstellarFocus({title,elapsed,total,running,idle,stopwatch,dialogOpen=false,onToggle,onStop,onExit}:Props){
+  const android=Capacitor.getPlatform()==='android'&&Capacitor.isNativePlatform();
+  const [barsVisible,setBarsVisible]=useState(!android);
+  const hideTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const clearHide=()=>{if(hideTimer.current!==null){clearTimeout(hideTimer.current);hideTimer.current=null;}};
+  const showSystemBars=()=>{
+    if(!android)return;
+    clearHide();setBarsVisible(true);
+    if(!dialogOpen)hideTimer.current=setTimeout(()=>setBarsVisible(false),4000);
+  };
+  useEffect(()=>{
+    if(!android)return;
+    setSpaceBars(!(barsVisible||dialogOpen));
+  },[android,barsVisible,dialogOpen]);
+  useEffect(()=>{
+    if(!android)return;
+    if(dialogOpen){clearHide();return;}
+    if(barsVisible){clearHide();hideTimer.current=setTimeout(()=>setBarsVisible(false),4000);}
+    return clearHide;
+  },[android,dialogOpen,barsVisible]);
+  useEffect(()=>{
+    if(!android)return;
+    return()=>{clearHide();setSpaceBars(false);};
+  },[android]);
   const space=useRef<HTMLCanvasElement>(null), fx=useRef<HTMLCanvasElement>(null), inner=useRef<HTMLDivElement>(null), pill=useRef<HTMLDivElement>(null), tip=useRef<HTMLDivElement>(null), shock=useRef<HTMLDivElement>(null);
   const percent=stopwatch?null:Math.max(0,Math.min(100,elapsed/Math.max(1,total)*100));
   const live=useRef({percent,running,idle}); live.current={percent,running,idle};
@@ -71,7 +103,9 @@ export default function InterstellarFocus({title,elapsed,total,running,idle,stop
     return()=>{cancelAnimationFrame(frame);ro.disconnect();window.removeEventListener('pointermove',pointer);};
   },[]);
   const shown=Math.max(0,Math.floor(elapsed));
-  return <div className="interstellar-focus" data-interstellar-focus="true">
+  return <div className="interstellar-focus" data-interstellar-focus="true" onClick={e=>{
+    if(android && !(e.target as HTMLElement).closest('.interstellar-dock')) showSystemBars();
+  }}>
     <canvas ref={space} id="spaceCanvas" aria-hidden="true"/>
     <div className="interstellar-vignette" aria-hidden="true"/>
     <div className="interstellar-stage"><section className="interstellar-dock" aria-label="Focus session controls">

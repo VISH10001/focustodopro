@@ -486,3 +486,491 @@ html:has(.ftd-shell){font-size:calc(18px * var(--root-ap-scale,1))}
  .ftd-main-split .ftd-sidebar [aria-label^="Project options:"] {min-width:32px;min-height:32px}
  .ftd-top-actions>button {touch-action:manipulation}
 }
+
+
+/* Native Android only: prevent browser-style zoom gestures and keep the planner within the display. */
+html.ftd-native-android, html.ftd-native-android body {overflow:hidden;max-width:100%;overscroll-behavior:none;touch-action:pan-x pan-y}
+html.ftd-native-android #root {max-width:100%;min-width:0}
+html.ftd-native-android .ftd-shell {overflow:hidden;min-width:0}
+html.ftd-native-android .ftd-workspace>div {overflow-x:hidden}
+@media(max-width:767px){
+ html.ftd-native-android .ftd-today-trend {padding:12px;min-width:0;max-width:100%;overflow:hidden}
+ html.ftd-native-android .ftd-today-graph {height:210px;display:block;overflow:hidden}
+ html.ftd-native-android .ftd-today-axis {font-size:10px;gap:2px;white-space:nowrap;min-width:0}
+ html.ftd-native-android .ftd-workspace-kpis {grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding-top:10px;align-items:start}
+ html.ftd-native-android .ftd-workspace-kpis>div {min-width:0;padding:2px 3px;border-top-width:0!important;border-bottom-width:0!important}
+ html.ftd-native-android .ftd-workspace-kpis>div+div {border-left:1px solid var(--ap-border)}
+ html.ftd-native-android .ftd-workspace-kpis>div>div:first-child {font-size:17px;line-height:1.2;min-height:23px;flex-wrap:wrap;gap:1px}
+ html.ftd-native-android .ftd-workspace-kpis>div>div:first-child span {font-size:17px;line-height:1.2;margin-left:0}
+ html.ftd-native-android .ftd-workspace-kpis>div>div:first-child span:nth-child(even) {font-size:10px}
+ html.ftd-native-android .ftd-workspace-kpis>div>div:last-child {font-size:10px;line-height:1.25;white-space:normal;overflow-wrap:break-word}
+ html.ftd-native-android .ftd-today-trend .ftd-workspace-kpis {margin-top:12px}
+}
+
+
+/* Add Task composer — native Android only. */
+@media(max-width:767px){
+ html.ftd-native-android .ftd-add-task form.ftd-task-composer {padding:7px 9px;gap:5px 7px;align-items:center}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-add {width:36px;min-width:36px;height:36px;min-height:36px;display:grid;place-items:center;padding:0}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-add svg {width:19px;height:19px}
+ html.ftd-native-android .ftd-task-composer input.ftd-composer-title {min-height:36px;font-size:14px;flex:1 1 calc(100% - 44px);min-width:0}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-category {flex:0 1 40%;max-width:44%;min-width:0;min-height:36px;padding:5px 7px;font-size:12px}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-pomodoros {flex:1 1 auto;justify-content:space-evenly;gap:0;border-right:0;padding:0;min-width:0;flex-wrap:nowrap}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-pomodoros button {padding:0;min-height:36px;min-width:26px;display:grid;place-items:center;touch-action:manipulation}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-dates {flex:1 0 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ html.ftd-native-android .ftd-task-composer :is(.ftd-composer-dates button,.ftd-composer-single-date) {min-height:34px;font-size:11px;padding:4px 5px;gap:4px;justify-content:center;min-width:0;touch-action:manipulation}
+ html.ftd-native-android .ftd-composer-dates button span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ html.ftd-native-android .ftd-composer-dates button svg {flex:none;width:13px;height:13px}
+ html.ftd-native-android .ftd-task-composer .ftd-composer-single-date {flex:1 0 100%}
+}
+
+
+/* Native Android — daily focus goal and efficiency */
+@media(max-width:767px){
+ html.ftd-native-android .workspace-header-controls {
+   flex:1 0 100%;width:100%;max-width:100%;gap:8px;
+ }
+ html.ftd-native-android .workspace-header-efficiency {
+   display:flex;flex:1 0 100%;width:100%;min-width:0;gap:6px;
+ }
+ html.ftd-native-android .workspace-header-efficiency>div {
+   min-width:0;flex:1 1 0;height:36px;
+ }
+ html.ftd-native-android .workspace-header-efficiency>div>div:last-child {
+   padding-inline:7px;gap:4px;font-size:11px;line-height:1.15;
+ }
+ html.ftd-native-android .workspace-header-efficiency>div>div:last-child>span {
+   min-width:0;overflow-wrap:anywhere;
+ }
+ html.ftd-native-android .workspace-header-efficiency>div>div:last-child>span:last-child {
+   text-align:right;font-size:10px;
+ }
+ html.ftd-native-android .workspace-header-efficiency>button {
+   height:36px;min-width:74px;padding-inline:8px;font-size:11px;
+ }
+}
+
+/* Allow vertical scrolling while reserving horizontal swipes for native workspace navigation. */
+@media(max-width:767px){html.ftd-native-android .ftd-workspace,html.ftd-native-android .ftd-workspace>div,html.ftd-native-android .ftd-workspace .overflow-y-auto{touch-action:pan-y}}
+
+
+/* Android drawer: reserve horizontal gestures while retaining vertical list scrolling. */
+@media(max-width:767px){
+ html.ftd-native-android .ftd-sidebar,
+ html.ftd-native-android .ftd-sidebar .overflow-y-auto,
+ html.ftd-native-android .ftd-mobile-scrim {touch-action:pan-y}
+}
+
+
+/* Android only: leave bottom navigation accessible; reserve report page swipes
+   for navigation except inside explicitly horizontal scrolling charts. */
+@media(max-width:767px){
+ html.ftd-native-android .ftd-workspace>div:has(.ftd-add-task) {padding-bottom:24px}
+ html.ftd-native-android [data-reports-page],
+ html.ftd-native-android [data-reports-page]>div:nth-child(2) {touch-action:pan-y}
+ html.ftd-native-android [data-reports-page] .ftd-timeline-scroll,
+ html.ftd-native-android [data-reports-page] .overflow-x-auto {touch-action:pan-x pan-y}
+}
+
+
+/* Android Focus: wallpaper-tinted glass selector and independent page gestures. */
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-task-pill {
+   background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.055));
+   border:1px solid rgba(255,255,255,.23);
+   box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 8px 24px rgba(0,0,0,.14);
+   border-radius:18px;min-height:54px;padding:12px 16px;
+   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-task-label {font-size:15px;line-height:1.35;font-weight:600}
+ html.ftd-native-android [data-focus-view] .ftd-focus-task-pill>div>button {width:21px;height:21px;border-color:rgba(255,255,255,.62)}
+ html.ftd-native-android [data-focus-view] .ftd-focus-dial-gesture {touch-action:none}
+}
+@media(max-width:767px) and (min-height:600px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-stage {touch-action:none}
+}
+
+
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-set-duration {
+   margin-top:4px;padding:6px 16px;border:1px solid rgba(255,255,255,.24);
+   background:rgba(255,255,255,.08);border-radius:12px;color:#fff;font-size:12px;
+   min-height:32px;touch-action:manipulation;
+ }
+}
+
+
+/* Android Focus refinement: no outer cards, only the approved glass action and icon tile. */
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-primary {
+   background:linear-gradient(145deg,rgba(255,255,255,.30),rgba(255,255,255,.105));
+   border:1px solid rgba(255,255,255,.52);color:#fff;
+   box-shadow:inset 0 1px 8px rgba(255,255,255,.16),0 5px 18px rgba(0,0,0,.16);
+   min-height:46px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-primary svg {color:#fff;fill:#fff}
+ html.ftd-native-android [data-focus-view] .ftd-focus-fullscreen-tile {
+   background:linear-gradient(145deg,rgba(255,255,255,.30),rgba(255,255,255,.09));
+   color:#fff;border:1px solid rgba(255,255,255,.37);border-radius:8px;
+   box-shadow:inset 0 1px 4px rgba(255,255,255,.16);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-tools button {background:transparent;border:0;box-shadow:none}
+}
+@media(max-width:767px) and (min-height:700px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-main-content:not(:has(form)) {
+   position:relative;top:calc(-1 * clamp(16px,3.5dvh,32px));
+ }
+}
+
+
+/* Android Focus: higher task selector, independent of the timer and bottom controls. */
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-pause {
+   transition:opacity .22s ease,transform .15s ease;
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-pause[data-pause-hidden="true"] {
+   opacity:0;pointer-events:none;visibility:hidden;
+ }
+}
+@media(max-width:767px) and (min-height:740px){
+ html.ftd-native-android [data-focus-view][data-focus-editing-duration="false"] .ftd-focus-stage {position:relative}
+ html.ftd-native-android [data-focus-view][data-focus-editing-duration="false"] .ftd-focus-main-content {
+   position:static;top:auto;padding-top:78px;
+ }
+ html.ftd-native-android [data-focus-view][data-focus-editing-duration="false"] .ftd-focus-task-pill {
+   position:absolute;top:clamp(62px,9dvh,85px);left:50%;transform:translateX(-50%);
+   width:calc(100% - 20px);margin-bottom:0;z-index:1;
+ }
+}
+@media(prefers-reduced-motion:reduce){
+ html.ftd-native-android [data-focus-view] .ftd-focus-pause {transition:none}
+}
+
+
+/* Android Focus: true right overlay drawer, not a stacked bottom sheet. */
+.ftd-focus-right-scrim {display:none}
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] .ftd-focus-right-scrim {
+   display:block;position:absolute;inset:52px 0 0;z-index:40;
+   border:0;background:rgba(0,0,0,.30);padding:0;touch-action:pan-y;
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer {
+   display:flex;position:absolute;z-index:41;inset:52px 0 0 auto;
+   width:min(86%,340px);height:auto;max-height:none;min-height:0;
+   padding:12px;gap:12px;border-top:0;border-left:1px solid rgba(255,255,255,.16);
+   background:rgba(20,20,24,.96);box-shadow:-12px 0 28px rgba(0,0,0,.32);
+   transform:translateX(105%);visibility:hidden;pointer-events:none;
+   transition:transform 240ms cubic-bezier(.2,.7,.25,1),visibility 240ms;
+   overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer[data-right-open="true"] {
+   transform:translateX(0);visibility:visible;pointer-events:auto;
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer>div {flex-shrink:0;min-width:0}
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer>div:nth-child(2) {flex:1 0 200px;min-height:200px}
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer .overflow-y-auto {touch-action:pan-y}
+}
+@media(prefers-reduced-motion:reduce){
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer {transition:none}
+}
+
+
+/* Native Android: wallpaper-matched glass focus drawer, readable at every tint. */
+@media(max-width:767px){
+ html.ftd-native-android [data-focus-view] {--focus-panel-rgb:20,49,42}
+ html.ftd-native-android [data-focus-view][data-focus-wallpaper="ocean"] {--focus-panel-rgb:18,52,73}
+ html.ftd-native-android [data-focus-view][data-focus-wallpaper="woods"] {--focus-panel-rgb:40,52,24}
+ html.ftd-native-android [data-focus-view][data-focus-wallpaper="fuji"] {--focus-panel-rgb:49,49,93}
+ html.ftd-native-android [data-focus-view] .ftd-focus-right-scrim {background:rgba(0,0,0,.18)}
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer {
+   background:linear-gradient(155deg,rgba(var(--focus-panel-rgb),.91),rgba(var(--focus-panel-rgb),.79));
+   backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+   border-left-color:rgba(255,255,255,.20);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer>div {
+   background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.055));
+   border:1px solid rgba(255,255,255,.15);
+   box-shadow:inset 0 1px 0 rgba(255,255,255,.075);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer .cursor-pointer {
+   background:rgba(255,255,255,.085);
+   border-color:rgba(255,255,255,.14);
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer .cursor-pointer[class*="border-[#ef5350]"] {border-color:#ef5350;background:rgba(255,255,255,.14)}
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer :is(.text-gray-200,.text-gray-300) {color:#f1f3fc}
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer :is(.text-gray-400,.text-gray-500) {color:#c0c5d5}
+}
+
+
+/* Android settings detail layout. */
+@media(max-width:899px){
+ html.ftd-native-android [data-settings-page] .ftd-settings-layout {min-height:0;min-width:0}
+ html.ftd-native-android [data-settings-page] .ftd-settings-content {
+   min-width:0;min-height:0;overflow-x:hidden;padding:16px;
+   touch-action:pan-y;
+ }
+ html.ftd-native-android .ftd-account-settings {width:100%;max-width:100%;min-width:0}
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center:not(.border-t) {
+   display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:8px;
+ }
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center>span:first-child {width:auto;min-width:0}
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center>div {min-width:0;flex-wrap:wrap}
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center>div>span {overflow-wrap:anywhere;min-width:0}
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center>input:not([type=file]) {width:100%;min-width:0}
+ html.ftd-native-android .ftd-account-settings>div.flex.items-center>button {justify-self:start}
+ html.ftd-native-android .ftd-account-settings>div.border-t {flex-wrap:wrap;gap:8px}
+ html.ftd-native-android .ftd-account-settings>div.border-t>button {flex:1 1 130px;justify-content:center;min-height:38px;text-align:center}
+}
+
+
+/* Android Home: date at the left edge, day heading at the right, goal row below. */
+@media(max-width:767px){
+ html.ftd-native-android .workspace-day-header:has(.workspace-date-selector) {
+   display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);
+   align-items:center;column-gap:8px;row-gap:8px;width:100%;min-width:0;
+ }
+ html.ftd-native-android .workspace-day-header:has(.workspace-date-selector) .workspace-header-controls {display:contents}
+ html.ftd-native-android .workspace-day-header .workspace-date-selector {
+   grid-column:1;grid-row:1;justify-self:start;min-width:0;max-width:100%;
+ }
+ html.ftd-native-android .workspace-day-header .workspace-date-selector>button:nth-child(2) {
+   width:auto;min-width:0;padding-inline:5px;white-space:normal;
+ }
+ html.ftd-native-android .workspace-day-header:has(.workspace-date-selector)>h1.workspace-view-title {
+   grid-column:2;grid-row:1;justify-self:end;width:auto;min-width:0;
+   max-width:100%;text-align:right;font-size:clamp(16px,5.6vw,24px);
+   line-height:1.2;overflow-wrap:anywhere;
+ }
+ html.ftd-native-android .workspace-day-header .workspace-header-efficiency {
+   grid-column:1/-1;grid-row:2;
+ }
+}
+
+
+/* Native Android Settings: full-width vertical index and independent detail pages. */
+html.ftd-native-android [data-settings-page] .ftd-settings-layout {flex-direction:column;min-height:0}
+html.ftd-native-android .ftd-android-settings-menu {flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:12px;padding:14px 12px 24px;touch-action:pan-y}
+html.ftd-native-android .ftd-android-settings-profile,
+html.ftd-native-android .ftd-android-settings-group {background:var(--ap-surface,#15213b);border:1px solid var(--ap-border,#34425a);border-radius:12px;flex:none;overflow:hidden}
+html.ftd-native-android .ftd-android-settings-profile {display:flex;align-items:center;gap:13px;padding:16px 14px;width:100%;text-align:left;color:var(--ap-fg,#fff)}
+html.ftd-native-android .ftd-android-settings-profile img,
+html.ftd-native-android .ftd-android-settings-avatar {width:50px;height:50px;border-radius:50%;object-fit:cover;flex:none}
+html.ftd-native-android .ftd-android-settings-avatar {display:grid;place-items:center;background:var(--ap-control,#263650)}
+html.ftd-native-android .ftd-android-settings-profile-text {display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
+html.ftd-native-android .ftd-android-settings-profile-text strong {font-size:16px}
+html.ftd-native-android .ftd-android-settings-profile-text small {font-size:12px;color:var(--ap-muted,#aab4c5)}
+html.ftd-native-android .ftd-android-settings-row {display:flex;align-items:center;gap:11px;width:100%;min-height:53px;padding:12px 14px;text-align:left;font-size:15px;color:var(--ap-fg,#fff);background:transparent}
+html.ftd-native-android .ftd-android-settings-row + .ftd-android-settings-row {border-top:1px solid var(--ap-border,#34425a)}
+html.ftd-native-android .ftd-android-settings-row-label {flex:1;min-width:0}
+html.ftd-native-android .ftd-android-settings-detail {font-size:11px;color:var(--ap-muted,#aab4c5);max-width:45%;text-align:right}
+html.ftd-native-android .ftd-android-settings-premium .ftd-android-settings-row {color:#e8b95d}
+html.ftd-native-android .ftd-android-settings-back {display:grid;place-items:center;min-width:36px;min-height:36px;color:var(--ap-fg,#fff)}
+html.ftd-native-android .ftd-android-settings-row:active,html.ftd-native-android .ftd-android-settings-profile:active {background:var(--ap-hover,#263650)}
+
+
+/* Android Focus entry: expand from the center navigation button into the full interface. */
+@keyframes ftd-android-focus-expand {
+  0% {transform:translate3d(0,0,0) scale(.14,.075);opacity:.35;border-radius:42px}
+  45% {opacity:1}
+  100% {transform:translate3d(0,0,0) scale(1);opacity:1;border-radius:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ html.ftd-native-android [data-focus-view][data-focus-opening="true"] {
+   transform-origin:50% calc(100% - 32px);
+   animation:ftd-android-focus-expand 380ms cubic-bezier(.16,1,.30,1) both;
+   will-change:transform,opacity;
+ }
+}
+
+
+/* Android motion system: lightweight transform and opacity transitions, no layout animation. */
+html.ftd-native-android {--ftd-motion-ease:cubic-bezier(.22,.8,.24,1);--ftd-motion-duration:300ms;-webkit-tap-highlight-color:transparent}
+@media(max-width:899px){
+ html.ftd-native-android .ftd-shell .ftd-sidebar {
+   transition:transform var(--ftd-motion-duration) var(--ftd-motion-ease),visibility var(--ftd-motion-duration)!important;
+ }
+ html.ftd-native-android :is(.ftd-mobile-scrim,.ftd-focus-right-scrim) {
+   opacity:0;visibility:hidden;pointer-events:none;
+   transition:opacity 260ms var(--ftd-motion-ease),visibility 260ms;
+ }
+ html.ftd-native-android :is(.ftd-mobile-scrim,.ftd-focus-right-scrim)[data-scrim-open="true"] {
+   opacity:1;visibility:visible;pointer-events:auto;
+ }
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer {
+   transition:transform var(--ftd-motion-duration) var(--ftd-motion-ease),visibility var(--ftd-motion-duration);
+ }
+ html.ftd-native-android :is(.ftd-sidebar,.ftd-focus-drawer)[data-drawer-dragging="true"] {
+   transform:translate3d(var(--drawer-drag-x,0px),0,0)!important;transition:none!important;
+ }
+}
+@media(prefers-reduced-motion:no-preference){
+ html.ftd-native-android :is(.ftd-mobile-nav,.ftd-top-actions,.ftd-task-composer,.ftd-sidebar,[data-focus-view],[data-settings-page],[data-reports-page]) button:not(:disabled):not(.ftd-focus-right-scrim):not(.ftd-mobile-scrim) {
+   transition-property:scale,background-color,border-color,color,opacity,transform;
+   transition-duration:150ms;transition-timing-function:var(--ftd-motion-ease);
+ }
+ html.ftd-native-android :is(.ftd-mobile-nav,.ftd-top-actions,.ftd-task-composer,.ftd-sidebar,[data-focus-view],[data-settings-page],[data-reports-page]) button:not(:disabled):not(.ftd-focus-right-scrim):not(.ftd-mobile-scrim):active {scale:.965}
+ html.ftd-native-android :is([data-reports-page],[data-settings-page]) {animation:ftd-android-page-in 300ms var(--ftd-motion-ease) both}
+ html.ftd-native-android [data-settings-page] :is(.ftd-android-settings-menu,.ftd-settings-content) {animation:ftd-android-detail-in 220ms var(--ftd-motion-ease) both}
+}
+@keyframes ftd-android-page-in {from{transform:translate3d(7%,0,0);opacity:.5}to{transform:none;opacity:1}}
+@keyframes ftd-android-detail-in {from{transform:translate3d(14px,0,0);opacity:.55}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){
+ html.ftd-native-android .ftd-shell .ftd-sidebar,
+ html.ftd-native-android [data-focus-view] .ftd-focus-drawer,
+ html.ftd-native-android :is(.ftd-mobile-scrim,.ftd-focus-right-scrim) {transition:none!important}
+}
+
+
+/* Android calm interface: preserve appearance tokens and all Focus/Space styling. */
+@media(max-width:899px){
+ html.ftd-native-android .ftd-shell .ftd-sidebar .ftd-sidebar-section-heading {
+   background:transparent;border:0;box-shadow:none;border-radius:0;
+   padding:10px 9px 5px;font-size:10px;letter-spacing:.075em;color:var(--ap-muted);
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-section-heading>span {color:var(--ap-muted);font-weight:600}
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-day-row {
+   min-height:44px;padding:6px 9px;gap:6px;border-radius:24px;
+   font-size:13px;text-align:left;box-shadow:none;
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-day-row[aria-current="page"] {
+   background:var(--ap-hover);color:var(--ap-fg);
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-day-icon {
+   display:grid;place-items:center;width:29px;height:29px;flex:none;
+   border-radius:50%;background:color-mix(in srgb,currentColor 13%,transparent);
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-day-icon svg {
+   width:17px;height:17px;stroke-linecap:round;stroke-linejoin:round;
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-project-row {
+   min-height:43px;border-radius:22px;padding:6px 9px;
+ }
+ html.ftd-native-android .ftd-sidebar .ftd-sidebar-project-row span.rounded-sm {border-radius:50%}
+ html.ftd-native-android .ftd-sidebar>div:last-child button {border-radius:999px;min-height:36px}
+ html.ftd-native-android .ftd-top-search {border-radius:18px}
+ html.ftd-native-android .ftd-top-actions>button {border-radius:50%}
+ html.ftd-native-android .ftd-workspace :is(.ftd-today-trend,.ftd-task-composer) {
+   border-radius:20px;box-shadow:0 2px 10px rgba(0,0,0,.055);
+ }
+ html.ftd-native-android .ftd-workspace .workspace-date-selector {
+   border-radius:999px;padding:4px 6px;
+ }
+ html.ftd-native-android .ftd-workspace .workspace-header-efficiency>div,
+ html.ftd-native-android .ftd-workspace .workspace-header-efficiency>button {border-radius:999px}
+ html.ftd-native-android .ftd-workspace .ftd-composer-category,
+ html.ftd-native-android .ftd-workspace .ftd-composer-dates button,
+ html.ftd-native-android .ftd-workspace .ftd-composer-single-date {border-radius:14px}
+ html.ftd-native-android .ftd-mobile-nav>button {border-radius:999px}
+ html.ftd-native-android .ftd-mobile-nav>button svg {stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+ html.ftd-native-android .ftd-mobile-nav>button:first-child {gap:4px}
+ html.ftd-native-android [data-reports-page] .ftd-report-kpis>div {border-radius:19px}
+ html.ftd-native-android [data-settings-page] :is(.ftd-android-settings-profile,.ftd-android-settings-group) {border-radius:18px}
+}
+
+/* Scoped authentication layout; keep workspace styles unchanged. */
+.focus-auth-page { min-height: 100dvh; box-sizing: border-box; padding-top: max(20px, env(safe-area-inset-top)); padding-bottom: max(20px, env(safe-area-inset-bottom)); overflow-x: hidden; }
+.focus-auth-card { color-scheme: dark; }
+.focus-auth-card h1.focus-auth-title { color: #f8fafc; font-size: clamp(27px, 7vw, 34px); line-height: 1.15; font-weight: 750; letter-spacing: -0.035em; margin: 0; }
+.focus-auth-card input:not([type=checkbox]) { color: #f8fafc; font-size: 16px; min-height: 48px; }
+.focus-auth-card input::placeholder { color: #a5b4c9; opacity: 1; }
+.focus-auth-card button:focus-visible, .focus-auth-card input:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+@media(max-height: 730px) { .focus-auth-page { align-items: flex-start; } }
+/* Account profile structure */
+.focus-account-card{border:1px solid var(--ap-border,#34415a);background:var(--ap-surface,#1a2842);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:14px;text-align:left;min-width:0}
+.focus-account-section-title{font-size:15px;font-weight:700;color:inherit;margin:0}
+.focus-profile-avatar-row,.focus-profile-avatar{display:flex;align-items:center;gap:16px;min-width:0}
+.focus-avatar-image{width:104px;height:104px;flex:0 0 104px}
+.focus-avatar-details{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;overflow-wrap:anywhere}
+.focus-avatar-details strong{font-size:17px}.focus-avatar-details small{opacity:.8;font-size:12px}
+.focus-account-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.focus-account-field input{width:100%;max-width:100%;min-height:44px;box-sizing:border-box}
+.focus-account-field button,.focus-account-actions button,.focus-avatar-details button{min-height:44px;align-self:flex-start}
+.focus-account-field span{overflow-wrap:anywhere}.focus-account-actions{display:flex;flex-wrap:wrap;gap:10px}.focus-account-actions button{flex:1 1 140px;justify-content:center;min-width:0}
+.focus-account-description{font-size:12px;opacity:.8;line-height:1.5}.focus-danger-card{border-color:#ef535055}
+html.ftd-native-android .ftd-account-settings{display:flex;flex-direction:column;gap:14px}
+html.ftd-native-android .ftd-account-settings>section{margin:0}
+@media(max-width:350px){.focus-avatar-image{width:84px;height:84px;flex-basis:84px}.focus-profile-avatar{gap:10px}}
+
+/* Android Home: shared focus drawer, without opening the timer page. */
+@media(max-width:767px){
+ html.ftd-native-android [data-home-right-panel]{position:fixed;inset:0;z-index:46;pointer-events:none;touch-action:pan-y}
+ html.ftd-native-android [data-home-right-panel] .ftd-focus-right-scrim{display:block;position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.30);border:0;padding:0;touch-action:pan-y}
+ html.ftd-native-android [data-home-right-panel] .ftd-focus-drawer{display:flex;position:absolute;inset:0 0 0 auto;z-index:2;width:min(86%,340px);height:auto;max-height:none;min-height:0;flex-direction:column;padding:12px;gap:12px;border:0;border-left:1px solid var(--ap-border,#34415a);background:var(--ap-surface,#15213b);box-shadow:-12px 0 28px #0005;transform:translateX(105%);visibility:hidden;pointer-events:none;transition:transform 260ms var(--ftd-motion-ease,ease),visibility 260ms;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+ html.ftd-native-android [data-home-right-panel] .ftd-focus-drawer[data-right-open="true"]{transform:translateX(0);visibility:visible;pointer-events:auto}
+ html.ftd-native-android [data-home-right-panel] .ftd-focus-drawer>div{flex-shrink:0;min-width:0;background:var(--ap-card,var(--ap-surface,#1a2842));border:1px solid var(--ap-border,#34415a)}
+ html.ftd-native-android [data-home-right-panel] .ftd-focus-drawer>div:nth-child(2){flex:1 0 200px;min-height:200px}
+ html.ftd-native-android [data-home-right-panel] .overflow-y-auto{touch-action:pan-y}
+}
+@media(prefers-reduced-motion:reduce){html.ftd-native-android [data-home-right-panel] .ftd-focus-drawer{transition:none!important}}
+
+/* Native Android header only: same action row and existing search row. */
+html.ftd-native-android .ftd-topbar {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px 3px;align-items:center}
+html.ftd-native-android .ftd-topbar>div:first-child {grid-column:1;grid-row:1;display:flex;gap:2px;justify-content:flex-start;min-width:0}
+html.ftd-native-android .ftd-topbar>div:first-child>button {min-width:30px;min-height:36px;padding:4px}
+html.ftd-native-android .ftd-topbar>div:first-child>span {display:none}
+html.ftd-native-android .ftd-topbar>div:first-child>svg {width:19px;flex:none}
+html.ftd-native-android .ftd-android-streak-center {grid-column:2;grid-row:1;justify-self:center;min-width:0}
+html.ftd-native-android .ftd-android-streak-pill {display:flex;align-items:center;gap:5px;min-height:34px;padding:3px 8px;margin:0;white-space:nowrap;border-radius:999px;border:1px solid rgba(239,83,80,.35);background:var(--ap-surface-raised,#222228)}
+html.ftd-native-android .ftd-android-streak-pill>span:last-child {display:inline;font-size:12px;line-height:1.2}
+html.ftd-native-android .ftd-top-actions {grid-column:3;grid-row:1;justify-content:flex-end;gap:2px;min-width:0}
+html.ftd-native-android .ftd-top-actions>button {min-width:30px;min-height:36px;padding:4px;margin:0;flex-shrink:0}
+html.ftd-native-android .ftd-top-search {grid-column:1/-1;grid-row:2;max-width:none;width:100%;margin:0;min-width:0}
+@media(min-width:768px){html.ftd-native-android .ftd-topbar{height:auto;min-height:90px;padding:6px 8px}html.ftd-native-android .ftd-top-search input{min-height:38px}}
+@media(max-width:350px){html.ftd-native-android .ftd-topbar{column-gap:1px}html.ftd-native-android .ftd-top-actions{gap:0}html.ftd-native-android .ftd-top-actions>button,html.ftd-native-android .ftd-topbar>div:first-child>button{min-width:28px;padding:3px}html.ftd-native-android .ftd-android-streak-pill{padding-inline:5px;gap:3px}html.ftd-native-android .ftd-android-streak-pill>span:last-child{font-size:11px}}
+
+/* Android streak: original app logo replaces flame inside centered pill. */
+html.ftd-native-android .ftd-android-streak-pill .ftd-streak-app-logo{width:22px;height:22px;flex:0 0 22px;border-radius:50%;object-fit:cover}
+html.ftd-native-android .ftd-topbar>div:first-child{gap:4px}
+
+/* Enhanced appearance: scoped to the workspace, never the timer or Space View. */
+.ftd-shell[data-appearance-enhanced="true"]{
+ background:radial-gradient(ellipse at 95% 0%,color-mix(in srgb,var(--ap-glow) 26%,transparent),transparent 53%),
+ radial-gradient(ellipse at 0% 86%,color-mix(in srgb,var(--ap-glow-secondary) 23%,transparent),transparent 60%),var(--ap-bg);
+}
+.ftd-shell[data-appearance-enhanced="true"] :is([data-reports-page],[data-settings-page],[data-task-detail-page],.ph-page):not([data-focus-view] *,[data-interstellar-focus] *){
+ background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--ap-glow) 18%,transparent),transparent 65%),var(--ap-bg);
+ color:var(--ap-fg);
+}
+.ftd-shell[data-appearance-enhanced="true"] :is(.ftd-topbar,.ftd-mobile-nav,.ftd-sidebar,.ftd-settings-layout,.ftd-settings-content,.ftd-android-settings-group,.ftd-android-settings-profile,.focus-account-card,.ftd-focus-drawer):not([data-focus-view] *,[data-interstellar-focus] *){
+ background-color:var(--ap-surface);border-color:var(--ap-border);color:var(--ap-fg)
+}
+.ftd-shell[data-appearance-enhanced="true"] :is([class~="bg-[#141416]/90"],[class~="bg-[#161619]/95"],[class~="bg-[#1b1b20]/95"],[class~="bg-[#252529]/70"],[class~="bg-[#1c1c1e]/85"],[class~="bg-[#1e1e22]/90"]):not([data-focus-view],[data-focus-view] *,[data-interstellar-focus],[data-interstellar-focus] *,.ap-theme-swatch *){
+ background-color:var(--ap-surface)
+}
+.ftd-shell[data-appearance-enhanced="true"] :is(.ftd-android-streak-pill,.ap-settings select,.ap-color){border-color:var(--ap-border-strong);background-color:var(--ap-control);color:var(--ap-fg)}
+.ftd-shell[data-appearance-enhanced="true"] :is(.ftd-workspace,.ftd-sidebar,.ftd-topbar,.ftd-mobile-nav,[data-reports-page],[data-settings-page],[data-task-detail-page]) :is(input,textarea,select):not([type="color"],[type="checkbox"],[type="range"],[data-focus-view] *,[data-interstellar-focus] *){
+ color:var(--ap-fg);border-color:var(--ap-border);background-color:var(--ap-control)
+}
+.ftd-shell[data-appearance-enhanced="true"] :is([class~="text-[#ef5350]"],[class~="text-[#f25551]"]):not([data-focus-view] *,[data-interstellar-focus] *){color:var(--ap-accent)}
+.ftd-shell[data-appearance-glass="true"] :is(.ftd-today-trend,.ftd-task-composer,.ftd-report-kpis>div,.focus-account-card,.ftd-android-settings-group,.ftd-android-settings-profile,.ph-stat,.ph-task,[role="dialog"],.reminder-sheet,.reminder-clock-dialog):not([data-focus-view],[data-focus-view] *,[data-interstellar-focus],[data-interstellar-focus] *){
+ background:linear-gradient(145deg,color-mix(in srgb,var(--ap-glass-edge) var(--ap-shine),transparent),transparent 65%),color-mix(in srgb,var(--ap-surface) var(--ap-glass-opacity),transparent);
+ border:1px solid color-mix(in srgb,var(--ap-glass-edge) 28%,var(--ap-border));
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ap-glass-edge) 22%,transparent),0 6px 20px #00000012;
+ border-radius:20px
+}
+.ftd-shell[data-appearance-glass="true"] :is(.ftd-topbar,.ftd-mobile-nav,.ftd-sidebar,[data-home-right-panel] .ftd-focus-drawer):not([data-focus-view] *,[data-interstellar-focus] *){
+ background:color-mix(in srgb,var(--ap-surface) var(--ap-glass-opacity),transparent);
+ border-color:color-mix(in srgb,var(--ap-glass-edge) 23%,var(--ap-border));
+ backdrop-filter:blur(var(--ap-glass-blur));-webkit-backdrop-filter:blur(var(--ap-glass-blur))
+}
+.ftd-shell[data-appearance-glass="true"] :is(.ftd-android-streak-pill,.ftd-top-search input,.ftd-task-composer button,.ftd-composer-category,.ap-color,.ap-settings select):not([data-focus-view] *,[data-interstellar-focus] *){
+ background:linear-gradient(150deg,color-mix(in srgb,var(--ap-glass-edge) 12%,transparent),transparent),var(--ap-control);
+ border-color:color-mix(in srgb,var(--ap-glass-edge) 26%,var(--ap-border));
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ap-glass-edge) 18%,transparent)
+}
+.ftd-shell:is([data-appearance-preset="pixelDynamic"],[data-appearance-preset="materialExpressive"]) :is(.ftd-today-trend,.ftd-task-composer,.ftd-report-kpis>div,.focus-account-card,.ftd-android-settings-group,.ftd-android-settings-profile):not([data-focus-view] *,[data-interstellar-focus] *){border-radius:24px}
+.ftd-shell[data-appearance-preset="titanium"] :is(.ftd-today-trend,.ftd-task-composer,.ftd-report-kpis>div,.focus-account-card,.ftd-android-settings-group):not([data-focus-view] *,[data-interstellar-focus] *){border-radius:16px;box-shadow:inset 0 1px 0 #ffffff16,0 4px 15px #00000012}
+@supports not (backdrop-filter:blur(1px)){.ftd-shell[data-appearance-glass="true"] :is(.ftd-topbar,.ftd-mobile-nav,.ftd-sidebar,[data-home-right-panel] .ftd-focus-drawer):not([data-focus-view] *,[data-interstellar-focus] *){background:var(--ap-surface)}}
+
+/* Android task estimate and progress: no tomato boxes, no change to focus screens. */
+html.ftd-native-android .ftd-task-composer .ftd-composer-estimate,html.ftd-native-android .ftd-detail-estimate{display:flex;align-items:center;gap:5px;color:var(--ap-muted);font-size:11px;min-width:0;flex:1 1 auto;justify-content:flex-end}
+html.ftd-native-android .ftd-composer-estimate input,html.ftd-native-android .ftd-detail-estimate input{width:65px;min-width:0;min-height:32px;border:1px solid var(--ap-border);border-radius:9px;color:var(--ap-fg);background:var(--ap-control);padding:4px 7px;text-align:center;font-size:12px;appearance:textfield}
+html.ftd-native-android .ftd-detail-estimate{justify-content:flex-start}
+html.ftd-native-android .ftd-task-time-progress{display:flex;align-items:center;gap:6px;min-width:0;margin-top:3px;line-height:1}
+html.ftd-native-android .ftd-task-time-track{flex:1 1 auto;min-width:12px;height:3px;border-radius:99px;background:var(--ap-border);overflow:hidden}
+html.ftd-native-android .ftd-task-time-track>span{display:block;height:100%;border-radius:99px}
+html.ftd-native-android .ftd-task-time-left{font-size:9px;line-height:1.2;white-space:nowrap;flex:none;color:var(--ap-muted);font-variant-numeric:tabular-nums}
+
+/* Center the Android reminder dialog, including compact and expanded states. */
+html.ftd-native-android .ftd-reminder-overlay{align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+html.ftd-native-android .ftd-reminder-overlay>.reminder-sheet{max-height:calc(100dvh - 32px);min-height:0;overflow-y:auto;overscroll-behavior:contain}

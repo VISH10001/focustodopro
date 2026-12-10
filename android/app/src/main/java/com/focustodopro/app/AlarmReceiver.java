@@ -41,7 +41,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             String reminderId = intent.getStringExtra("reminderId");
 
             if (title == null || title.isEmpty()) {
-                title = "FocusToDoPro Reminder";
+                title = "Focus Pro Personal Edition Reminder";
             }
             if (body == null || body.isEmpty()) {
                 body = "You have a scheduled reminder.";
@@ -99,7 +99,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             // Reminders Channel
             NotificationChannel remindersChannel = new NotificationChannel(
                 CHANNEL_REMINDERS,
-                "FocusToDoPro Reminders",
+                "Focus Pro Personal Edition Reminders",
                 NotificationManager.IMPORTANCE_HIGH
             );
             remindersChannel.setDescription("Scheduled notifications for tasks and projects");
@@ -110,7 +110,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             // Alarms Channel
             NotificationChannel alarmsChannel = new NotificationChannel(
                 CHANNEL_ALARMS,
-                "FocusToDoPro Alarms",
+                "Focus Pro Personal Edition Alarms",
                 NotificationManager.IMPORTANCE_HIGH
             );
             alarmsChannel.setDescription("High-priority alarm notifications for tasks and projects");

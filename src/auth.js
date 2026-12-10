@@ -20,6 +20,6 @@ export async function signInWithGoogle(){
  }
  return getAuthClient().signInWithOAuth({provider:'google',options:{redirectTo:redirect()}});
 }
-export async function signOut(){return getAuthClient().signOut({scope:'local'});}
+export async function verifyEmailCode(email,token,type='email'){return getAuthClient().verifyOtp({email,token,type});} export async function signOut(){return getAuthClient().signOut({scope:'local'});}
 export async function getCurrentUser(){const {data,error}=await getAuthClient().getUser();if(error)throw error;return data.user;}
 export function listenToAuthChanges(callback){return getAuthClient().onAuthStateChange(callback);}

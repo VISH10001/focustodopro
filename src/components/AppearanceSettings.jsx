@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import { Monitor, Sun, Moon, Download, Upload, Copy } from 'lucide-react';
 import './Appearance.css';
-import { defaults, palettes, normalizeAppearance } from './useInterfaceAppearance.js';
+import { defaults, palettes, themeNames, themeEffects, normalizeAppearance } from './useInterfaceAppearance.js';
 export default function AppearanceSettings({appearance,setSettings}){
  const {config,mode,colors,contrast}=appearance;
  const [message,setMessage]=useState('');
@@ -13,10 +13,11 @@ export default function AppearanceSettings({appearance,setSettings}){
  const row=(title,desc,control)=><div className="ap-row"><div><strong>{title}</strong><p>{desc}</p></div><div className="ap-control">{control}</div></div>;
  const picker=(key,label)=> <label className="ap-color"><input type="color" aria-label={label} value={colors[key]} onChange={e=>patch({[key]:e.target.value})}/><span>{colors[key].toUpperCase()}</span>{config[key]&&<button type="button" aria-label={'Reset '+label} onClick={()=>patch({[key]:''})}>×</button>}</label>;
  return <section className="ap-settings" data-appearance-settings>
- <h3>Appearance</h3><p className="ap-description">Choose the colors and fonts you see in FOCUS PRO.</p>
+ <h3>Appearance</h3><p className="ap-description">Choose the colors and fonts you see in Focus Pro Personal Edition.</p>
  <h4>Visual style</h4>
  {row('Color mode','Use light or dark colors, or follow your system setting.',<div className="ap-modes">{[['system',Monitor,'System'],['light',Sun,'Light'],['dark',Moon,'Dark']].map(([id,Icon,label])=><button type="button" key={id} aria-label={label} aria-pressed={config.mode===id} onClick={()=>patch({mode:id})}><span className={'ap-mini '+id}><i/><b/><b/><b/></span><span><Icon size={13}/> {label}</span></button>)}</div>)}
- {row('Theme','Start with a preset, then customize it.',<div className="ap-theme-tools"><button type="button" title="Export theme" onClick={exportTheme}><Download size={16}/></button><button type="button" title="Copy theme" onClick={copyTheme}><Copy size={16}/></button><label title="Import theme"><Upload size={16}/><input aria-label="Import theme" type="file" accept=".json,application/json" onChange={importTheme}/></label><select aria-label="Theme" value={config.preset} onChange={e=>patch({preset:e.target.value,accent:'',background:'',foreground:'',surface:''})}><option value="default">Default · Navy</option><option value="graphite">Graphite</option><option value="amoled">AMOLED Black</option><option value="ocean">Ocean</option></select></div>)}
+ {row('Theme','Start with a preset, then customize it.',<div className="ap-theme-tools"><button type="button" title="Export theme" onClick={exportTheme}><Download size={16}/></button><button type="button" title="Copy theme" onClick={copyTheme}><Copy size={16}/></button><label title="Import theme"><Upload size={16}/><input aria-label="Import theme" type="file" accept=".json,application/json" onChange={importTheme}/></label><select aria-label="Theme" value={config.preset} onChange={e=>patch({preset:e.target.value,accent:'',background:'',foreground:'',surface:''})}>{Object.entries(themeNames).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>)}
+ <div className="ap-theme-gallery" aria-label="Theme previews">{Object.entries(themeNames).map(([id,label])=>{const [bg,surface,fg,accent]=palettes[id][mode];const effect=themeEffects[id];return <button type="button" key={id} aria-label={'Select '+label} aria-pressed={config.preset===id} onClick={()=>patch({preset:id,accent:'',background:'',foreground:'',surface:''})}><span className="ap-theme-swatch" style={{background:effect?'radial-gradient(circle at 85% 5%, '+effect.glow+'77, transparent 70%), '+bg:bg,color:fg}}><span className="ap-swatch-panel" style={{background:surface+(effect?.glass?'bd':'ff'),borderColor:fg+'35'}}><i style={{background:accent}}/><b style={{background:fg+'88'}}/><b style={{background:fg+'55'}}/></span></span><span>{label}</span></button>})}</div>
  {row('Accent','Color for highlights and selected controls.',picker('accent','Accent'))}
  {row('Background','Color behind app content.',picker('background','Background'))}
  {row('Foreground','Main text color.',picker('foreground','Foreground'))}

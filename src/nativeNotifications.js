@@ -48,7 +48,7 @@ export async function testNativeNotification() {
       console.warn('testNotification error:', e);
     }
   } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    new Notification('FocusToDoPro Active', {
+    new Notification('Focus Pro Personal Edition Active', {
       body: 'Scheduled notifications and reminders are configured and working.',
       icon: '/favicon.svg',
     });

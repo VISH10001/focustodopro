@@ -43,3 +43,12 @@ installed-focustodopro.apk
 # Windows updater binaries (host separately)
 /public/updates/windows/*.exe
 /public/updates/windows/*.blockmap
+
+# Never publish local credentials or signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.bak
+.env*
+!.env.example

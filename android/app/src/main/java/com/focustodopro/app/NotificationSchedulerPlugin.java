@@ -77,7 +77,7 @@ public class NotificationSchedulerPlugin extends Plugin {
             AlarmReceiver.createNotificationChannels(getContext());
             Intent intent = new Intent(getContext(), AlarmReceiver.class);
             intent.putExtra("id", 99999);
-            intent.putExtra("title", "FocusToDoPro Active");
+            intent.putExtra("title", "Focus Pro Personal Edition Active");
             intent.putExtra("body", "Scheduled notifications and reminders are configured and working.");
             intent.putExtra("isAlarm", false);
             intent.putExtra("type", "test");
@@ -148,7 +148,7 @@ public class NotificationSchedulerPlugin extends Plugin {
     public static boolean scheduleReminderObject(Context context, JSONObject obj) {
         try {
             String idStr = obj.optString("id", "");
-            String title = obj.optString("title", "FocusToDoPro Reminder");
+            String title = obj.optString("title", "Focus Pro Personal Edition Reminder");
             String body = obj.optString("body", "");
             String timeStr = obj.optString("time", ""); // "HH:mm"
             String dateStr = obj.optString("date", ""); // "YYYY-MM-DD"

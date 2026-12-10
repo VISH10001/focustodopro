@@ -1,7 +1,7 @@
 {
   "name": "focustodopro",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.6",
   "type": "module",
   "scripts": {
     "test": "vitest run",
@@ -51,7 +51,7 @@
   "main": "electron/main.cjs",
   "build": {
     "appId": "com.focustodopro.desktop",
-    "productName": "FocusToDoPro",
+    "productName": "Focus Pro Personal Edition",
     "directories": {
       "output": "release"
     },
@@ -87,5 +87,5 @@
       "artifactName": "FocusToDoPro-${version}-${arch}-portable.${ext}"
     }
   },
-  "description": "Focus PRO task planning, focus timer and productivity analytics"
+  "description": "Focus Pro Personal Edition — task planning, focus timer and productivity analytics"
 }
